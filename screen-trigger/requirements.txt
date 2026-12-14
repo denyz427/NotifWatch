@@ -1,0 +1,7 @@
+# Versions screen_trigger.py was tested with. Python 3.11 or newer.
+mss==10.2.0
+pillow==13.0.0
+pynput==1.8.2  # on Linux, installing it compiles its evdev dependency: a C compiler is needed
+# Only for the MQTT triggers:
+paho-mqtt==2.2.0
+python-dotenv==1.2.4

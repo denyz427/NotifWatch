@@ -1,0 +1,9 @@
+__pycache__/
+.ipynb_checkpoints/
+# In case this folder is used as the settings folder (--folder .):
+.env
+.env.txt
+settings.json
+reference.png
+watcher.lock
+*.tmp

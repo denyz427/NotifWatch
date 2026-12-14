@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window theme before Compose draws. The screens themselves use NotifWatchTheme (Compose). -->
+    <style name="Theme.NotifWatch" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

@@ -1,0 +1,3 @@
+# Versions mqtt_sender.py and mqtt_listener.py were tested with. Python 3.11 or newer.
+paho-mqtt==2.2.0
+python-dotenv==1.2.4

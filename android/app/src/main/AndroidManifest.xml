@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Monitoring and alarm notifications (asked at run time from Android 13). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The foreground service that runs while MONITOR is on. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!--
+      Its type. No standard type describes "watch for keywords and ring an alarm", and unlike
+      mediaPlayback this type may be started again after a phone restart (Android 15+ rule).
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Keeps the CPU awake while an alarm rings with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The alarm vibrates; a "vibrate only" alarm has no other signal. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Shows the red alarm screen over the lock screen. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!--
+      Android 17 mutes background audio unless the service was started while the app was on
+      screen, or the app holds an exact-alarm permission and plays alarm audio. This permission is
+      granted automatically and keeps the alarm audible after a restart or an app update.
+    -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!--
+      Shows the system dialog "let the app run in the background". The exemption also allows the
+      app to restart its monitoring service if Android stopped it.
+    -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Resumes monitoring after a phone restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- MQTT and Telegram. Nothing connects until a broker or a bot token is set. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- "Test connection" reports Wi-Fi or mobile data, because port blocking differs between them. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!--
+      Android 17: needed only for an MQTT broker on the home network (for example 192.168.x.x).
+      Asked at run time, only when such a broker is configured.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <!-- Lets the app picker list launchable apps without the broad QUERY_ALL_PACKAGES permission. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <!--
+      Backups and device transfers are off: settings hold an MQTT password and a bot token, and the
+      recording log holds other apps' notifications. None of it may leave the phone.
+    -->
+    <application
+        android:name=".NotifWatchApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.NotifWatch">
+
+        <!-- The launcher opens it, so it must be exported. Its class name is kept for home-screen icons. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          The red alarm screen. Started only by this app's own notification. An empty taskAffinity
+          and excludeFromRecents keep it out of the recent-apps list and away from the main screen.
+        -->
+        <activity
+            android:name=".AlarmActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/Theme.NotifWatch" />
+
+        <service
+            android:name=".AlarmService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keyword alarm: watches notifications, MQTT and Telegram messages chosen by the user and rings an alarm when a rule matches." />
+        </service>
+
+        <!--
+          Exported because the system binds it; only the system holds BIND_NOTIFICATION_LISTENER_SERVICE.
+          Never rename this class: Android stores the granted notification access under its name.
+        -->
+        <service
+            android:name=".NotifListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!--
+          Exported because the system sends these broadcasts. Any app could send it an Intent too, so
+          onReceive checks the action and only ever resumes the mode the user had chosen.
+          QUICKBOOT_POWERON is sent instead of BOOT_COMPLETED by some phone makers.
+        -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Shares the recording log with an app the user picks. Not exported: access is granted per file. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+    </application>
+</manifest>

@@ -1,0 +1,412 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">NotifWatch</string>
+
+    <!-- Common -->
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_duplicate">Duplicate</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_enable">Enable</string>
+    <string name="action_show">Show</string>
+    <string name="action_hide">Hide</string>
+    <string name="action_dismiss">Dismiss</string>
+    <string name="action_turn_off">Turn off</string>
+    <string name="action_stop_alarm">Stop alarm</string>
+    <string name="action_done">Done</string>
+    <string name="common_on">On</string>
+    <string name="content_hidden">(hidden)</string>
+    <string name="minutes_short">min</string>
+    <string name="seconds_short">sec</string>
+
+    <!-- Status card -->
+    <string name="status_monitoring">● MONITORING</string>
+    <string name="status_recording">● RECORDING</string>
+    <string name="status_off">○ OFF</string>
+    <string name="status_monitoring_detail">Alarm and rule actions are ready</string>
+    <string name="status_monitoring_detail_vibrate_only">Ready, vibrate-only mode</string>
+    <string name="status_recording_detail">Logging notifications; no alarm, no messages</string>
+    <string name="status_off_detail">Nothing runs, not even in the background</string>
+    <string name="warning_no_notification_access">Notification access is off: notifications are not seen. Enable it in the Permissions card.</string>
+    <string name="warning_notifications_blocked">NotifWatch may not show notifications, so the alarm screen cannot appear. Enable it in the Permissions card.</string>
+    <string name="warning_service_not_running">The monitoring service is not running. Press MONITOR to start it again.</string>
+    <string name="notice_force_stopped">NotifWatch was force-stopped, so it switched itself OFF. Press MONITOR or a recording time to start again.</string>
+
+    <!-- Mode buttons -->
+    <string name="mode_monitor">MONITOR</string>
+    <string name="mode_off">OFF</string>
+    <string name="mode_off_hint">OFF stops everything, including the background listener. Android\'s Force stop is not needed.</string>
+
+    <!-- Recording -->
+    <string name="record_title">Record notifications</string>
+    <string name="badge_active">ACTIVE</string>
+    <string name="record_source_all">Source: all apps</string>
+    <string name="record_for">Record for:</string>
+    <string name="record_5m">5m</string>
+    <string name="record_15m">15m</string>
+    <string name="record_60m">60m</string>
+    <string name="record_unlimited">∞</string>
+    <string name="record_no_limit">No time limit: press OFF to stop</string>
+    <string name="record_stops_at">Stops by itself at %1$s</string>
+
+    <!-- Rules list -->
+    <string name="rules_title">Alarm rules</string>
+    <string name="rules_empty">No rules yet: nothing will happen.</string>
+    <string name="rules_add">+ Add rule</string>
+    <string name="rules_hint">Use ▲▼ to reorder, or long-press ⠿ and drag. The first rule that matches wins.</string>
+    <string name="rules_move_up">Move up</string>
+    <string name="rules_move_down">Move down</string>
+    <string name="rules_drag_handle">Drag to reorder</string>
+    <string name="rules_enabled">Rule on</string>
+    <string name="rule_summary_all_apps">all apps</string>
+    <string name="rule_summary_telegram">Telegram</string>
+    <string name="rule_summary_mqtt_command">MQTT command</string>
+    <string name="rule_summary_whole_word">whole word</string>
+    <string name="rule_summary_no_sound">no sound</string>
+    <string name="rule_summary_custom_sound">custom sound</string>
+    <string name="rule_summary_no_alarm">no alarm</string>
+    <string name="rule_summary_publishes">publishes MQTT</string>
+    <string name="rule_summary_sends_telegram">sends Telegram</string>
+    <string name="last_action">Last action: %1$s</string>
+
+    <!-- Rule editor -->
+    <string name="editor_title">Alarm rule</string>
+    <string name="editor_new_rule_name">New rule</string>
+    <string name="editor_name">Rule name</string>
+    <string name="editor_when">When</string>
+    <string name="editor_then">Then</string>
+    <string name="editor_watch_notifications">Notifications</string>
+    <string name="editor_watch_telegram">Telegram messages</string>
+    <string name="editor_watch_telegram_hint">Messages from allowed chats to the bots in this rule\'s Telegram listen settings.</string>
+    <string name="editor_watch_mqtt">MQTT messages</string>
+    <string name="editor_watch_mqtt_hint">Messages on the topics in this rule\'s MQTT listen settings that equal the command.</string>
+    <string name="editor_apps_all">Apps: all</string>
+    <string name="editor_keywords">Keywords (buttons add AND, OR, NOT)</string>
+    <string name="editor_keywords_hint">NOT binds tightest, then AND, then OR. Example: (gold || silver) &amp;&amp; !demo fires on gold or silver, unless \"demo\" appears.</string>
+    <string name="editor_problem_unclosed">A \"(\" is not closed.</string>
+    <string name="editor_problem_unopened">A \")\" has no matching \"(\".</string>
+    <string name="editor_problem_missing_keyword">A keyword is missing next to an operator.</string>
+    <string name="editor_problem_missing_operator">An operator (AND, OR) is missing between two parts.</string>
+    <string name="editor_exceptions">Exceptions, comma-separated</string>
+    <string name="editor_exceptions_hint">If any of these words appears, the rule does not fire even when the keywords match.</string>
+    <string name="editor_whole_word">Whole word only</string>
+    <string name="editor_whole_word_on">gold will not match golden</string>
+    <string name="editor_whole_word_off">gold also matches golden</string>
+    <string name="editor_mqtt_command">MQTT command</string>
+    <string name="editor_mqtt_command_hint">Fires when a verified message with exactly this text arrives.</string>
+    <string name="editor_error_command">Enter the message that fires this rule.</string>
+    <string name="editor_ring_alarm">Ring the alarm</string>
+    <string name="editor_sound">Sound: %1$s</string>
+    <string name="editor_sound_default">Use default</string>
+    <string name="editor_sound_none">No sound</string>
+    <string name="editor_sound_none_hint">Silent: this rule only vibrates.</string>
+    <string name="editor_duration">Alarm duration if not stopped:</string>
+    <string name="editor_duration_default">0:00 uses the default duration</string>
+    <string name="editor_duration_value">Rings for %1$d:%2$02d (min:sec)</string>
+    <string name="editor_publish_mqtt">Publish an MQTT message</string>
+    <string name="editor_publish_topic">Topic</string>
+    <string name="editor_publish_topic_hint">Used by every MQTT send setting that has no topic of its own.</string>
+    <string name="editor_publish_message">Message</string>
+    <string name="editor_publish_hint">Published through every MQTT send setting; signed where a shared secret is set.</string>
+    <string name="editor_send_telegram">Send a Telegram message</string>
+    <string name="editor_send_to">Goes to %1$s.</string>
+    <string name="editor_send_to_none">A Telegram send setting has no chat: set one there, or a default chat in the main Telegram card.</string>
+    <string name="editor_telegram_message">Message</string>
+    <string name="editor_placeholders">In messages: {rule} {source} {app} {title} {text}. {title} and {text} send the notification\'s content off the phone.</string>
+    <string name="editor_default_message">{rule}: {title} {text}</string>
+    <string name="editor_error_topic">Enter a topic, or give every MQTT send setting its own.</string>
+    <string name="editor_error_topic_wildcard">A topic to publish to cannot contain + or #.</string>
+    <string name="editor_error_chat">Enter a numeric chat id or a @channel name.</string>
+    <string name="editor_warning_no_trigger">This rule never fires: add keywords with a source, or turn on MQTT messages with a command.</string>
+    <string name="editor_warning_no_action">This rule does nothing: turn on at least one action.</string>
+    <string name="editor_warning_no_broker">An MQTT setting has no broker: set one there or in the main MQTT card.</string>
+    <string name="editor_warning_no_topic">An MQTT listen setting has no topic: set one there or in the main MQTT card.</string>
+    <string name="editor_warning_no_token">A Telegram setting has no bot token: set one there or in the main Telegram card.</string>
+    <string name="editor_warning_no_allowed_chats">No allowed chats: no Telegram message can fire this rule.</string>
+    <string name="rule_copy_name">%1$s (copy)</string>
+    <string name="rule_duplicated">Copied as \"%1$s\".</string>
+    <string name="editor_uses_main">Main settings</string>
+    <string name="editor_uses_own">Own: %1$s</string>
+    <string name="field_broker">broker</string>
+    <string name="field_port">port</string>
+    <string name="field_type">type</string>
+    <string name="field_topic">topic</string>
+    <string name="field_username">username</string>
+    <string name="field_password">password</string>
+    <string name="field_shared_secret">shared secret</string>
+    <string name="field_bot">bot</string>
+    <string name="field_allowed_chats">allowed chats</string>
+    <string name="field_send_chat">chats</string>
+
+    <!-- A rule's own MQTT and Telegram settings -->
+    <string name="settings_mqtt_listen">MQTT listen settings</string>
+    <string name="settings_mqtt_send">MQTT send settings</string>
+    <string name="settings_telegram_listen">Telegram listen settings</string>
+    <string name="settings_telegram_send">Telegram send settings</string>
+    <string name="settings_intro">The rule uses every setting below. Each field left empty uses the main settings, shown under it. Identical settings are merged when you press Done. Saved together with the rule.</string>
+    <string name="settings_number">Setting %1$d</string>
+    <string name="settings_remove">Remove</string>
+    <string name="settings_add">+ Add setting</string>
+    <string name="settings_copy_from">Copy from %1$s</string>
+    <string name="settings_copy_hint">Copying replaces the settings above with copies of the other list (passwords and secrets included). Cancel undoes it.</string>
+    <string name="settings_copy_hint_telegram_listen">Copying replaces the settings above with copies of the send settings (tokens included); @channel names are left out, because only chat ids can be allowed. Cancel undoes it.</string>
+    <string name="settings_send_allow_hint">Allow adds the chat to the chats this setting sends to.</string>
+    <string name="main_value">Main: %1$s</string>
+    <string name="main_none">(none)</string>
+    <string name="main_set">set</string>
+    <string name="rule_mqtt_no_broker">No broker: fill in the broker here or in the main MQTT card.</string>
+    <string name="rule_mqtt_connects_to">Connects to %1$s</string>
+    <string name="rule_mqtt_listens_on">Listens on \"%1$s\"</string>
+    <string name="rule_mqtt_listens_nothing">No topic to listen on: set one here or in the main MQTT card.</string>
+    <string name="rule_mqtt_publishes_to">Publishes to \"%1$s\"</string>
+    <string name="rule_mqtt_publishes_nothing">No topic to publish to: set one here or in the rule.</string>
+    <string name="rule_mqtt_broker">Broker host</string>
+    <string name="rule_mqtt_port">Port</string>
+    <string name="rule_mqtt_port_automatic">Empty: %1$d</string>
+    <string name="rule_mqtt_port_invalid">Enter a port from 1 to 65535.</string>
+    <string name="rule_scheme_main">Main</string>
+    <string name="rule_mqtt_topic">Topic to listen on</string>
+    <string name="rule_mqtt_publish_topic">Topic to publish to</string>
+    <string name="rule_mqtt_publish_topic_default">Empty: the rule\'s topic (%1$s)</string>
+    <string name="rule_mqtt_topic_invalid">+ and # must stand alone between slashes, and # only at the end.</string>
+    <string name="rule_mqtt_user">Username</string>
+    <string name="rule_mqtt_password">Password</string>
+    <string name="rule_mqtt_secret">Shared secret</string>
+    <string name="rule_mqtt_own_broker_login">Own broker: empty means none. The main login is only used on the main broker.</string>
+    <string name="rule_mqtt_use_working">Use %1$s, port %2$d</string>
+    <string name="rule_telegram_token">Bot token</string>
+    <string name="rule_telegram_token_main">Main: the main bot</string>
+    <string name="rule_telegram_send_chats">Chats to send to (ids or @channel, comma-separated)</string>
+    <string name="rule_telegram_send_chat_empty">Empty: %1$s</string>
+    <string name="rule_telegram_send_chat_none">Empty: none, so this setting cannot send</string>
+    <string name="editor_op_and">AND</string>
+    <string name="editor_op_or">OR</string>
+    <string name="editor_op_not">NOT</string>
+    <string name="editor_op_open">(</string>
+    <string name="editor_op_close">)</string>
+
+    <!-- App picker -->
+    <string name="apps_title">Apps</string>
+    <string name="apps_all">Empty = all apps</string>
+    <string name="apps_search">Search apps</string>
+    <string name="apps_loading">Loading apps…</string>
+
+    <!-- Sound -->
+    <string name="sound_title">Sound and vibration</string>
+    <string name="badge_vibrate_only">VIBRATE ONLY</string>
+    <string name="sound_default">Default sound: %1$s</string>
+    <string name="sound_name_default">phone alarm tone</string>
+    <string name="sound_name_none">no sound</string>
+    <string name="sound_name_unknown">(unknown)</string>
+    <string name="sound_picker_title">Pick alarm sound</string>
+    <string name="sound_vibrate">Vibrate with alarm</string>
+    <string name="sound_vibrate_only">Vibrate only, no sound</string>
+    <string name="sound_vibrate_only_on">Alarms only vibrate; vibration is forced on even if the switch above is off.</string>
+    <string name="sound_vibrate_only_off">For meetings, libraries or when Do not disturb is on</string>
+    <string name="sound_force_volume">Force maximum alarm volume</string>
+    <string name="sound_force_volume_hint">Your own volume comes back after the alarm stops</string>
+    <string name="sound_full_screen">Full-screen alarm on the lock screen</string>
+    <string name="sound_default_duration">Default alarm duration (for rules that set none, and the test):</string>
+    <string name="sound_test">🔔 Test alarm now</string>
+
+    <!-- Recording log -->
+    <string name="log_title">Recording log (%1$s)</string>
+    <string name="log_load">Load</string>
+    <string name="log_share">Share</string>
+    <string name="log_empty_hint">(press Load to show the newest entries)</string>
+    <string name="log_share_chooser">Share log</string>
+    <string name="log_nothing_to_share">The log is empty.</string>
+
+    <!-- MQTT card -->
+    <string name="mqtt_title">MQTT main settings (optional)</string>
+    <string name="mqtt_intro">Receive commands from your broker (rules with MQTT messages on) and publish rule messages. Every rule uses these settings for the fields its own MQTT settings leave empty. Leave the broker empty to stay offline.</string>
+    <string name="mqtt_broker">Broker host (e.g. broker.hivemq.com)</string>
+    <string name="mqtt_port">Port (default %1$d)</string>
+    <string name="mqtt_scheme">Connection type:</string>
+    <string name="mqtt_scheme_hint">Changing the type fills in its default port (HiveMQ: 1883 / 8883 / 8000 / 8884); a port you typed is kept. ws and wss add /mqtt unless the host has a path. tcp and ws send everything, including the password, unencrypted.</string>
+    <string name="mqtt_topic">Topic rules listen on (empty = publish only)</string>
+    <string name="mqtt_user">Username (empty = anonymous)</string>
+    <string name="mqtt_password">Password (empty = none)</string>
+    <string name="mqtt_secret">Shared secret (empty = no signature)</string>
+    <string name="mqtt_test">Test connection</string>
+    <string name="mqtt_testing">Testing…</string>
+    <string name="mqtt_apply">Apply and save</string>
+    <string name="mqtt_copy_host">Copy host</string>
+    <string name="mqtt_applied">Applied %1$s</string>
+    <string name="mqtt_copied">Copied %1$s</string>
+    <string name="mqtt_status_idle">Not connected (connects while MONITOR is on and a rule uses MQTT)</string>
+    <string name="link_main">Main settings</string>
+    <string name="link_status">%1$s: %2$s</string>
+    <string name="mqtt_security_note">With a shared secret, commands are signed (HMAC) and messages older than 5 seconds are refused, so the phone\'s clock must match the sender\'s. Without a secret anyone who can publish to the topic can fire your rules.</string>
+    <string name="mqtt_saved">MQTT settings saved.</string>
+    <string name="secret_save_failed">Could not store the secret securely on this phone.</string>
+
+    <!-- MQTT status (background) -->
+    <string name="mqtt_not_connected">not connected to the broker</string>
+    <string name="mqtt_status_host_empty">Broker host is empty</string>
+    <string name="mqtt_status_connecting">Connecting to %1$s…</string>
+    <string name="mqtt_status_locked">Using %1$s (the address your phone prefers is unreachable)</string>
+    <string name="mqtt_status_failed">Failed %1$s: %2$s</string>
+    <string name="mqtt_status_connected">Connected %1$s, subscribed to %2$s</string>
+    <string name="mqtt_status_connected_publish_only">Connected %1$s (publish only)</string>
+    <string name="mqtt_status_subscribe_failed">Connected but subscribe failed: %1$s</string>
+    <string name="mqtt_status_lost">Connection lost: %1$s (reconnecting)</string>
+    <string name="mqtt_status_retained_ignored">Ignored an old (retained) message on \"%1$s\"</string>
+    <string name="mqtt_status_own_message">Ignored a message this phone published itself</string>
+    <string name="mqtt_status_duplicate">Ignored a repeated message</string>
+    <string name="mqtt_status_rejected">Message refused (bad signature or too old)</string>
+    <string name="mqtt_status_no_rule">Command \"%1$s\" matched no rule</string>
+    <string name="mqtt_status_no_listener">Message on \"%1$s\" reached no rule</string>
+    <string name="mqtt_status_triggered">Fired rule \"%1$s\"</string>
+
+    <!-- MQTT diagnosis report -->
+    <string name="mqtt_diag_host_empty">Broker host is empty.</string>
+    <string name="mqtt_diag_network">Network: %1$s</string>
+    <string name="mqtt_diag_local_permission">This broker is on your home network: allow \"Local network\" in the Permissions card first (Android 17).</string>
+    <string name="mqtt_diag_dns_failed">DNS %1$s FAILED\n\nThe host name could not be found. Check the spelling, or whether the phone has internet right now.</string>
+    <string name="mqtt_diag_picked">← used by Paho</string>
+    <string name="mqtt_diag_locked">using %1$s (preferred address unreachable)</string>
+    <string name="mqtt_diag_ok">[OK] %1$s ← WORKS</string>
+    <string name="mqtt_diag_failed">[X] %1$s</string>
+    <string name="mqtt_diag_none_worked">Nothing worked. If every line says ConnectException or a timeout, your network blocks the port, not the app: try another network (Wi-Fi or mobile data) or a broker on port 443. Reason 4 or 5 means a wrong username or password. SSLHandshakeException means a TLS problem.</string>
+    <string name="mqtt_diag_use_other">Use type %1$s, port %2$d: tap the button below, then save.</string>
+    <string name="mqtt_diag_correct_locked">The settings are correct; keep the host name. The address your phone prefers is unreachable, and the app picks a working one by itself on every connect.</string>
+    <string name="mqtt_diag_correct">The settings are correct.</string>
+    <string name="mqtt_diag_crashed">Test failed: %1$s</string>
+    <string name="network_unknown">unknown</string>
+    <string name="network_none">no active network</string>
+    <string name="network_wifi">Wi-Fi</string>
+    <string name="network_mobile">mobile data</string>
+    <string name="network_ethernet">Ethernet</string>
+    <string name="network_vpn">VPN</string>
+    <string name="network_other">other</string>
+    <string name="network_not_validated">%1$s (no internet confirmed)</string>
+
+    <!-- Telegram card -->
+    <string name="telegram_title">Telegram main settings (optional)</string>
+    <string name="telegram_intro">Create a bot with @BotFather and paste its token. The bot can read only messages sent to it, or in groups and channels it belongs to; it cannot read your own chats or other bots\' messages. Every rule uses these settings for the fields its own Telegram settings leave empty.</string>
+    <string name="telegram_token">Bot token from @BotFather</string>
+    <string name="telegram_token_invalid">This does not look like a bot token (123456789:ABC…).</string>
+    <string name="telegram_allowed_chats">Allowed chat ids, comma-separated</string>
+    <string name="telegram_allowed_chats_hint">Only these chats can fire rules: anyone who finds your bot can write to it. Send your bot a message, then tap Test bot or watch the status below.</string>
+    <string name="telegram_allowed_chats_invalid">Allowed chats must be numeric chat ids, such as 123456789 or -1001234567890 (the status line and Test bot show them).</string>
+    <string name="telegram_default_chat">Default chat for sending (id or @channel)</string>
+    <string name="telegram_default_chat_hint">Empty: the first allowed chat.</string>
+    <string name="telegram_test">Test bot</string>
+    <string name="telegram_testing">Testing…</string>
+    <string name="telegram_saved">Telegram settings saved.</string>
+    <string name="telegram_status_idle">Not running (listens while MONITOR is on and a rule watches Telegram)</string>
+    <string name="telegram_last">Latest message: %1$s</string>
+    <string name="telegram_last_message">%1$s: %2$s</string>
+    <string name="telegram_unknown_chat">\"%1$s\" (%2$d) wrote to your bot.</string>
+    <string name="telegram_allow_chat">Allow</string>
+    <string name="telegram_chat_allowed">Allowed chat %1$d.</string>
+    <string name="telegram_test_bot_ok">Bot %1$s answers.</string>
+    <string name="telegram_test_chats_found">Chats that wrote to the bot recently:</string>
+    <string name="telegram_test_no_chats">No recent messages. Send your bot a message in Telegram, then test again.</string>
+    <string name="telegram_test_polling">MONITOR is reading the bot now; chats that write to it appear in the status below.</string>
+    <string name="telegram_test_message">NotifWatch test message ✅</string>
+    <string name="telegram_test_sent">Test message sent to %1$s.</string>
+    <string name="telegram_test_send_failed">Sending to %1$s failed: %2$s</string>
+    <string name="telegram_test_failed">Telegram refused: %1$s</string>
+    <string name="telegram_test_network">No answer from Telegram: %1$s</string>
+
+    <!-- Telegram status (background) -->
+    <string name="telegram_status_listening">Listening as %1$s</string>
+    <string name="telegram_status_send_only">Ready to send (no rule reads this bot\'s messages)</string>
+    <string name="telegram_status_unknown_chat">Ignored \"%1$s\" (%2$d): not an allowed chat</string>
+    <string name="telegram_status_bad_token">Telegram rejected the bot token. Check it in the Telegram settings.</string>
+    <string name="telegram_status_conflict">Another app or script reads this bot\'s messages (or a webhook is set). Telegram allows one reader per bot; retrying in 30 s.</string>
+    <string name="telegram_status_rate_limited">Telegram asks to slow down; retry in %1$d s</string>
+    <string name="telegram_status_error">Telegram error %1$d: %2$s; retry in %3$d s</string>
+    <string name="telegram_status_network_error">No connection to Telegram (%1$s); retry in %2$d s</string>
+    <string name="telegram_status_triggered">Fired rule \"%1$s\"</string>
+
+    <!-- Rule actions (background) -->
+    <string name="action_not_running">\"%1$s\": not sent, the monitoring service is not running</string>
+    <string name="action_no_telegram_chat">\"%1$s\": no Telegram chat to send to (rule\'s or main Telegram settings)</string>
+    <string name="action_mqtt_not_configured">\"%1$s\": no MQTT broker (rule\'s or main MQTT settings)</string>
+    <string name="action_mqtt_sent">\"%1$s\": published to %2$s</string>
+    <string name="action_mqtt_failed">\"%1$s\": publish failed: %2$s</string>
+    <string name="action_mqtt_no_topic">\"%1$s\": an MQTT send setting has no topic (set one there or in the rule)</string>
+    <string name="action_telegram_not_configured">\"%1$s\": no valid bot token (rule\'s or main Telegram settings)</string>
+    <string name="action_telegram_sent">\"%1$s\": Telegram message sent</string>
+    <string name="action_telegram_failed">\"%1$s\": Telegram message failed: %2$s</string>
+    <string name="action_alarm_failed">The alarm could not play any sound or vibration</string>
+
+    <!-- Alarm -->
+    <string name="alarm_heading">🔔 ALARM</string>
+    <string name="alarm_label_notification">%1$s — %2$s</string>
+    <string name="alarm_label_mqtt">MQTT: %1$s</string>
+    <string name="alarm_label_telegram">Telegram, %1$s: %2$s</string>
+    <string name="test_alarm_rule">Test</string>
+    <string name="test_alarm_label">Test alarm</string>
+    <string name="source_notification">Notification</string>
+    <string name="source_notifications_plural">notifications</string>
+    <string name="source_mqtt">MQTT</string>
+    <string name="source_telegram">Telegram</string>
+    <string name="source_test">Test</string>
+
+    <!-- Notifications -->
+    <string name="channel_monitoring">Monitoring status</string>
+    <string name="channel_alarm">Alarm</string>
+    <string name="channel_notices">Notices</string>
+    <string name="notification_monitoring_title">Monitoring</string>
+    <string name="notification_monitoring_text">Watching %1$s</string>
+    <string name="notification_monitoring_test">Ringing a test alarm</string>
+    <string name="notification_alarm_title">Detected: %1$s</string>
+    <string name="notification_alarm_title_silent">Detected: %1$s (vibrate only)</string>
+    <string name="notice_monitoring_stopped_title">Monitoring stopped</string>
+    <string name="notice_monitoring_stopped_text">Android did not let NotifWatch restart in the background. Open the app and press MONITOR. To avoid this, allow \"Ignore battery optimization\" in the app.</string>
+
+    <!-- Permissions -->
+    <string name="permissions_title">Permissions and system settings</string>
+    <string name="permission_notification_access">Notification access (required)</string>
+    <string name="permission_post_notifications">Show notifications</string>
+    <string name="permission_battery">Ignore battery optimization</string>
+    <string name="permission_full_screen">Full-screen alarm</string>
+    <string name="permission_alarm_audio">Alarm sound after a restart (exact alarms)</string>
+    <string name="permission_local_network">Local network (home-network broker)</string>
+    <string name="permission_notification_access_missing">Without notification access the app sees no notifications. If the switch is greyed out: App info › ⋮ › Allow restricted settings, then try again.</string>
+    <string name="permissions_vendor_hint">Samsung, Xiaomi and other phone makers have their own battery managers. On Samsung: Settings › Battery › Background usage limits › Never sleeping apps › add NotifWatch (names differ slightly between One UI versions).</string>
+    <string name="permission_open_app_info">App info</string>
+
+    <!-- Plurals -->
+    <plurals name="record_source_apps">
+        <item quantity="one">Source: %1$d app</item>
+        <item quantity="other">Source: %1$d apps</item>
+    </plurals>
+    <plurals name="rule_summary_apps">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
+    <plurals name="rule_summary_exceptions">
+        <item quantity="one">%1$d exception</item>
+        <item quantity="other">%1$d exceptions</item>
+    </plurals>
+    <plurals name="settings_count">
+        <item quantity="one">%1$d setting</item>
+        <item quantity="other">%1$d settings</item>
+    </plurals>
+    <plurals name="editor_apps_selected">
+        <item quantity="one">Apps: %1$d selected</item>
+        <item quantity="other">Apps: %1$d selected</item>
+    </plurals>
+    <plurals name="apps_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="mqtt_status_all_failed">
+        <item quantity="one">The endpoint failed, retry in %2$d s</item>
+        <item quantity="other">All %1$d endpoints failed, retry in %2$d s</item>
+    </plurals>
+    <plurals name="mqtt_diag_dns">
+        <item quantity="one">DNS %2$s: %1$d address (%3$d ms)</item>
+        <item quantity="other">DNS %2$s: %1$d addresses (%3$d ms)</item>
+    </plurals>
+    <plurals name="action_rate_limited">
+        <item quantity="one">\"%2$s\": message skipped, limit of %1$d message per minute reached (loop protection)</item>
+        <item quantity="other">\"%2$s\": message skipped, limit of %1$d messages per minute reached (loop protection)</item>
+    </plurals>
+</resources>
