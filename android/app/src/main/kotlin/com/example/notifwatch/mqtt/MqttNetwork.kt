@@ -37,14 +37,13 @@ object MqttNetwork {
     fun connectOptions(
         user: String,
         password: String,
-        autoReconnect: Boolean,
         timeoutSeconds: Int = 15,
     ): MqttConnectOptions = MqttConnectOptions().apply {
-        isAutomaticReconnect = autoReconnect
+        // Off: MqttConnection reconnects with a new client, because Paho's own reconnect can stop for good.
+        isAutomaticReconnect = false
         isCleanSession = true
         connectionTimeout = timeoutSeconds
         keepAliveInterval = 30
-        maxReconnectDelay = 30_000
         // ssl/wss: the broker's certificate must match its host name.
         isHttpsHostnameVerificationEnabled = true
         if (user.isNotBlank()) userName = user
@@ -99,7 +98,7 @@ object MqttNetwork {
         var client: MqttClient? = null
         return try {
             client = MqttClient(endpoint.uri, newClientId("nwtest"), MemoryPersistence())
-            client.connect(connectOptions(user, password, autoReconnect = false, timeoutSeconds = 10))
+            client.connect(connectOptions(user, password, timeoutSeconds = 10))
             if (topic.isNotBlank()) client.subscribe(topic, 1)
             null
         } catch (e: Exception) {

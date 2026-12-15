@@ -319,14 +319,13 @@ class AlarmService : Service(), MonitorActions {
         mainHandler.post { ring(request) }
     }
 
-    override fun publishMqtt(ruleName: String, link: MqttLink, topic: String, payload: String) {
+    override fun publishMqtt(ruleName: String, link: MqttLink, topic: String, buildPayload: () -> String) {
         val connection = mqttLinks[link]?.connection
         if (connection == null) {
             graph.status.setLastAction(getString(R.string.action_mqtt_not_configured, ruleName))
             return
         }
-        graph.guard.rememberSent(payload)
-        connection.publish(topic, payload) { error ->
+        connection.publish(topic, buildPayload = { buildPayload().also(graph.guard::rememberSent) }) { error ->
             graph.status.setLastAction(
                 if (error == null) getString(R.string.action_mqtt_sent, ruleName, topic)
                 else getString(R.string.action_mqtt_failed, ruleName, error)
