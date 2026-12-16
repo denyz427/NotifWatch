@@ -9,8 +9,11 @@ import com.example.notifwatch.alarm.AlarmRequest
 interface MonitorActions {
     fun ringAlarm(request: AlarmRequest)
 
-    /** Publishes [payload] (already signed when the rule has a shared secret) over [link]'s connection. */
-    fun publishMqtt(ruleName: String, link: MqttLink, topic: String, payload: String)
+    /**
+     * Publishes over [link]'s connection. [buildPayload] runs right before the message leaves (it signs
+     * the message when the rule has a shared secret), so a message that waited for a reconnect is fresh.
+     */
+    fun publishMqtt(ruleName: String, link: MqttLink, topic: String, buildPayload: () -> String)
 
     fun sendTelegram(ruleName: String, token: String, chat: String, text: String)
 }

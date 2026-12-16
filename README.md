@@ -230,6 +230,9 @@ every rule that uses it, and none at all when no rule uses MQTT.
   equals it.
 - **Publishing:** rules publish with QoS 1 through every MQTT send setting, each to its own topic
   or the rule's publish topic.
+- **Dropped connections:** the app connects again by itself with a new connection, as when
+  `MONITOR` starts, and the MQTT status line shows each attempt. A message a rule sends meanwhile
+  waits up to 30 seconds for the connection and is signed only when it leaves.
 - Messages this phone published itself and retained (old) messages never fire rules.
 
 ### The signed message format

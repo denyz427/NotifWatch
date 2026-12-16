@@ -146,7 +146,7 @@ class RuleEngine(
             when {
                 route.topic.isEmpty() -> status.setLastAction(context.getString(R.string.action_mqtt_no_topic, rule.name))
                 !guard.tryAcquire(rule.id) -> return reportRateLimited(rule)
-                else -> actions.publishMqtt(rule.name, route.link, route.topic, MqttSignature.sign(message, route.sharedSecret))
+                else -> actions.publishMqtt(rule.name, route.link, route.topic) { MqttSignature.sign(message, route.sharedSecret) }
             }
         }
     }
