@@ -14,8 +14,8 @@ android {
         minSdk = 26
         targetSdk = 37
         // Must go up with every build that is installed. Scheme: major * 10000 + minor * 100 + patch.
-        versionCode = 20202
-        versionName = "2.2.2"
+        versionCode = 20203
+        versionName = "2.2.3"
     }
 
     buildTypes {
