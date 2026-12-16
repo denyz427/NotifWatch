@@ -42,6 +42,8 @@ class MqttConnection(
     private val changed = lock.newCondition()
     /** A publish is waiting for the connection, so the worker skips its pause. Guarded by [lock]. */
     private var retryNow = false
+    /** The one early retry since the last connection is used up, so publishes no longer skip pauses. Guarded by [lock]. */
+    private var retriedEarly = false
     // Publishes and subscribes: Paho's blocking calls must never run on its own callback thread.
     private val io: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "notifwatch-mqtt-io").apply { isDaemon = true }
@@ -113,8 +115,11 @@ class MqttConnection(
                 if (current != null && current.isConnected) return current
                 val leftNanos = deadlineNanos - System.nanoTime()
                 if (leftNanos <= 0) return null
-                retryNow = true
-                changed.signalAll()
+                if (!retriedEarly) {
+                    retriedEarly = true
+                    retryNow = true
+                    changed.signalAll()
+                }
                 changed.awaitNanos(leftNanos)
             }
         }
@@ -175,6 +180,7 @@ class MqttConnection(
             if (!stopped) {
                 client = connected
                 retryNow = false
+                retriedEarly = false
                 changed.signalAll()
             }
             !stopped
