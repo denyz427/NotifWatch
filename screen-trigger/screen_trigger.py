@@ -543,12 +543,12 @@ def set_picture(settings: Settings, number: int, region: Region) -> None:
 
 
 def remove_picture(settings: Settings, number: int, folder: str | Path | None = None) -> None:
-    """Remove a picture, save the settings and delete the picture's PNG file."""
+    """Remove a picture, delete its PNG file and save the settings."""
     _region_of(settings, number)
     others = [picture for picture in settings.pictures if picture.number != number]
+    _reference_path(folder, number).unlink(missing_ok=True)  # first: a file left behind could be used again later
     save_settings(dataclasses.replace(settings, pictures=others), folder)
     settings.pictures = others
-    _reference_path(folder, number).unlink(missing_ok=True)
 
 
 def _count_down(seconds: float, what: str) -> None:
@@ -1432,9 +1432,24 @@ def status() -> str:
 # Command line
 
 
+def _input(prompt: str) -> str:
+    """input() that ignores keys pressed before the question, such as Enter during a countdown."""
+    if sys.stdin is not None and sys.stdin.isatty():
+        if sys.platform == "win32":
+            import msvcrt
+
+            while msvcrt.kbhit():
+                msvcrt.getwch()
+        else:
+            import termios
+
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    return input(prompt)
+
+
 def _ask(question: str, current: Any) -> str:
     """One answer from the terminal; Enter keeps the current value."""
-    return input(f"{question} [{current}]: ").strip()
+    return _input(f"{question} [{current}]: ").strip()
 
 
 def _ask_yes(question: str) -> bool:
@@ -1491,21 +1506,31 @@ def _ask_picture(settings: Settings, number: int, region: Callable[[str], Region
         _region_text(_region_of(settings, number)) if exists else "no more pictures" if others else "none")
 
 
-def _ask_pictures(settings: Settings, folder: Path,
-                  region: Callable[[str], Region]) -> tuple[list[int], list[int]]:
-    """Ask for the areas of all pictures and of new ones; return the numbers to save now and the removed ones."""
-    to_save, removed = [], []
+def _ask_pictures(settings: Settings, folder: Path, region: Callable[[str], Region]) -> None:
+    """Ask for the area of each picture and of new ones, and save each picture before the next question."""
     for number in [picture.number for picture in settings.pictures]:
+        path = _reference_path(folder, number)
         changed = _ask_picture(settings, number, region)
+        if changed:
+            path.unlink(missing_ok=True)  # before the settings change: the old look must never trigger again
         if all(picture.number != number for picture in settings.pictures):
-            removed.append(number)
-        elif changed or not _reference_path(folder, number).is_file() or _ask_yes(f"Save picture {number} again?"):
-            to_save.append(number)
+            save_settings(settings, folder)
+        elif not path.is_file() or _ask_yes(f"Save picture {number} again?"):
+            _save_picture(settings, folder, number)
     while free := sorted(set(range(1, MAX_PICTURES + 1)) - {picture.number for picture in settings.pictures}):
         if not _ask_picture(settings, free[0], region):
             break
-        to_save.append(free[0])
-    return to_save, removed
+        _reference_path(folder, free[0]).unlink(missing_ok=True)
+        _save_picture(settings, folder, free[0])
+
+
+def _save_picture(settings: Settings, folder: Path, number: int) -> None:
+    """Save the answers so far, then the picture, so a setup that is stopped halfway keeps both."""
+    save_settings(settings, folder)
+    try:
+        _capture(settings, folder, [number])
+    except (ScreenTriggerError, OSError) as error:  # shown here, so that setup goes on with the next question
+        print(f"Picture {number} was not saved: {error}. `capture {number}` tries again.")
 
 
 def _capture(settings: Settings, folder: Path, numbers: list[int]) -> None:
@@ -1516,12 +1541,13 @@ def _capture(settings: Settings, folder: Path, numbers: list[int]) -> None:
         if position == 0:
             print(f"Show picture {number} now and move the pointer off it.")
         else:
-            input(f"Next is picture {number}. Press Enter, show it and move the pointer off it. ")
-        print(f"Saved {capture_reference(settings, folder, 5, number)} - open it to see what was saved.")
+            _input(f"Press Enter to save picture {number} next; then show it and move the pointer off it. ")
+        print(f"Saved {capture_reference(settings, folder, 5, number)} - open it to see what was saved. "
+              f"`capture {number}` saves it again.")
 
 
 def _setup(folder: Path) -> None:
-    """Ask for every setting in the console and save them; then save the pictures."""
+    """Ask for every setting in the console and save them, and each picture right after its area."""
     settings = load_settings(folder)
     with _open_screen() as screen:
         bounds = _virtual_screen(screen)
@@ -1540,7 +1566,8 @@ def _setup(folder: Path) -> None:
     _ask_setting(settings, settings, "trigger",
                  "Trigger: 1 = picture, 2 = MQTT command, 3 = MQTT command, then picture, 4 = picture or MQTT command",
                  dict(zip("1234", TRIGGERS, strict=True)).__getitem__, "Type 1, 2, 3 or 4.")
-    to_save, removed = _ask_pictures(settings, folder, region) if _uses_picture(settings) else ([], [])
+    if _uses_picture(settings):
+        _ask_pictures(settings, folder, region)
     _ask_setting(settings, settings, "click_point", "Click position: type x y, or p to pick with the mouse",
                  point, "Type 2 whole numbers, or p.")
 
@@ -1562,9 +1589,6 @@ def _setup(folder: Path) -> None:
               f"{folder / SECRETS_FILE}")
 
     print(f"Saved {save_settings(settings, folder)}")
-    for number in removed:  # also when a new picture took the number: the old one must never trigger again
-        _reference_path(folder, number).unlink(missing_ok=True)
-    _capture(settings, folder, to_save)
     print("Next: `test` shows where the pointer will go, `check` shows the match, `run` starts watching.")
 
 
