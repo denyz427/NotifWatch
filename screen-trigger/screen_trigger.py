@@ -502,16 +502,15 @@ class Reference:
             return 100.0
         mismatch = self._mismatch(difference)
         wrong = mismatch.histogram()[255] / (frame.width * frame.height)
+        if self.detail_pixels == 0:  # one plain colour: that colour is all there is to compare
+            return 100.0 * (1.0 - wrong)
         wrong_detail = mismatch.histogram(self._detail)[255] / self.detail_pixels
         return 100.0 * (1.0 - max(wrong, wrong_detail))
 
 
-def _reference(image: Image.Image, settings: Settings) -> Reference:
-    reference = Reference(image, settings.color_tolerance)
-    if reference.detail_pixels == 0:
-        raise ScreenTriggerError("the picture is one plain colour at this color_tolerance, so there is nothing to "
-                                 "recognise: choose an area with text or a shape in it")
-    return reference
+def _plain_colour_warning(number: int) -> str:
+    return (f"picture {number} is one plain colour: anything that shows this colour in its area triggers the click, "
+            "also another window. If the picture should have text or a shape in it, show it and save it again")
 
 
 def _region_text(region: Region) -> str:
@@ -572,7 +571,8 @@ def capture_reference(settings: Settings, folder: str | Path | None = None, dela
         _require_on_screen(_virtual_screen(screen), region=region)
         _count_down(delay_seconds, f"Saving picture {number}")
         image = _grab_or_explain(screen, region)
-    _reference(image, settings)
+    if Reference(image, settings.color_tolerance).detail_pixels == 0:
+        log.warning(_plain_colour_warning(number))
     details = PngInfo()
     details.add_text(REGION_TEXT_KEY, _region_text(region))
     _make_folder(path.parent)
@@ -594,7 +594,7 @@ def load_reference(settings: Settings, folder: str | Path | None = None, number:
         raise ScreenTriggerError(f"{path} cannot be read ({error}): capture the picture again") from error
     if saved_region != _region_text(region):
         raise ScreenTriggerError(f"the area of picture {number} changed after it was saved: capture it again")
-    return _reference(image, settings)
+    return Reference(image, settings.color_tolerance)
 
 
 def match_now(settings: Settings, folder: str | Path | None = None, number: int = 1) -> float:
@@ -1144,6 +1144,8 @@ class Watcher:
         if _uses_mqtt(settings):
             self._warn_about_mqtt(secret, password)
         for picture in self._pictures:
+            if picture.reference.detail_pixels == 0:
+                self._note(_plain_colour_warning(picture.number), logging.WARNING)
             if picture.under_pointer:
                 self._note(f"the click position is inside picture {picture.number}: if the picture looks different "
                            "while the pointer rests on it, it is not recognised until the pointer leaves; a nearby "
