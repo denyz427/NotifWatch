@@ -1,7 +1,7 @@
-"""Click a screen position and press Enter when a saved picture is shown again or NotifWatch sends an MQTT command.
+"""Click a screen position and press Enter when a saved picture is shown or NotifWatch sends an MQTT command.
 
 Command line: `python screen_trigger.py --help`. Notebook: screen_trigger.ipynb calls the same functions.
-Settings and the saved picture live in the user's profile (`show` prints where). MQTT secrets come from
+Settings and the saved pictures live in the user's profile (`show` prints where). MQTT secrets come from
 environment variables or a .env file in that folder, never from the settings file.
 """
 
@@ -45,10 +45,10 @@ SETTINGS_FILE = "settings.json"
 REFERENCE_FILE = "reference.png"
 SECRETS_FILE = ".env"
 LOCK_FILE = "watcher.lock"
-SETTINGS_FORMAT_VERSION = 1
+SETTINGS_FORMAT_VERSION = 2  # 1 had a single picture: its area was the setting `region`
 REGION_TEXT_KEY = "screen_trigger_region"  # PNG text chunk that ties the picture to the area it shows
 
-TRIGGERS = ("image", "mqtt", "mqtt_then_image")
+TRIGGERS = ("image", "mqtt", "mqtt_then_image", "image_or_mqtt")
 # NotifWatch's connection types -> (paho transport, TLS).
 TRANSPORTS = {"tcp": ("tcp", False), "ssl": ("tcp", True), "ws": ("websockets", False), "wss": ("websockets", True)}
 SECRET_VARIABLE = "SCREEN_TRIGGER_MQTT_SECRET"
@@ -61,10 +61,11 @@ TIMESTAMP = re.compile(rb"[0-9]{1,15}(?:\.[0-9]{1,15})?")
 REFUSAL_NOTE_SECONDS = 60.0
 
 MAX_COORDINATE = 32767
+MAX_PICTURES = 20
 MAX_REGION_SIDE = 8192  # a square of this side stays below Pillow's size limit for pictures
 SHOWN_POLLS = 2  # polls in a row that must match before the click
 RETRY_SECONDS = 2.0  # pause before trying again after a click that could not be done
-MQTT_ACTION_TRIES = 3  # trigger mqtt: tries per command; a picture trigger retries while the picture is shown
+MQTT_ACTION_TRIES = 3  # tries per command that clicks by itself; a picture trigger retries while the picture is shown
 SCREEN_RETRY_SECONDS = 1.0
 
 SAMPLE_SECONDS = 0.008  # one pointer update per 8 ms, like a 125 Hz mouse
@@ -103,6 +104,14 @@ class Region:
 
 
 @dataclass(slots=True)
+class Picture:
+    """An area to watch; how it looks when shown is saved as reference.png (number 1) or reference_<number>.png."""
+
+    number: int
+    region: Region
+
+
+@dataclass(slots=True)
 class Point:
     x: int
     y: int
@@ -123,13 +132,13 @@ class MqttSettings:
 @dataclass(slots=True)
 class Settings:
     trigger: str = "image"
-    region: Region | None = None
+    pictures: list[Picture] = field(default_factory=list)  # any one of them triggers the click
     click_point: Point | None = None
     color_tolerance: int = 16  # largest red/green/blue difference (0-255) that still counts as the same pixel
     match_percent: float = 97.0
     poll_interval_seconds: float = 0.2
-    reappear_seconds: float = 1.0  # after a click the picture must be gone this long before it counts as shown again
-    armed_timeout_seconds: float = 60.0  # mqtt_then_image: how long to watch for the picture after a command
+    reappear_seconds: float = 1.0  # after a click a picture must be gone this long before it counts as shown again
+    armed_timeout_seconds: float = 60.0  # mqtt_then_image: how long to watch for a picture after a command
     enter_delay_seconds: float = 0.4  # time the clicked window gets before Enter is pressed
     mqtt: MqttSettings = field(default_factory=MqttSettings)
 
@@ -197,14 +206,23 @@ def validate(settings: Settings) -> None:
     """Raise SettingsError for the first setting whose type or range is wrong."""
     if settings.trigger not in TRIGGERS:
         raise SettingsError(f"trigger must be one of {', '.join(TRIGGERS)}, not {_quote.repr(settings.trigger)}")
-    region = settings.region
-    if region is not None:
+    if not isinstance(settings.pictures, list) or len(settings.pictures) > MAX_PICTURES:
+        raise SettingsError(f"pictures must be a list of at most {MAX_PICTURES} pictures")
+    numbers = set()
+    for picture in settings.pictures:
+        if not isinstance(picture, Picture):
+            raise SettingsError("each of the pictures must hold number and region")
+        _whole(picture.number, "the number of a picture", 1, MAX_PICTURES)
+        if picture.number in numbers:
+            raise SettingsError(f"there are two pictures with the number {picture.number}")
+        numbers.add(picture.number)
+        region, name = picture.region, f"region of picture {picture.number}"
         if not isinstance(region, Region):
-            raise SettingsError("region must hold left, top, width and height")
-        _whole(region.left, "region.left", -MAX_COORDINATE, MAX_COORDINATE)
-        _whole(region.top, "region.top", -MAX_COORDINATE, MAX_COORDINATE)
-        _whole(region.width, "region.width", 1, MAX_REGION_SIDE)
-        _whole(region.height, "region.height", 1, MAX_REGION_SIDE)
+            raise SettingsError(f"{name} must hold left, top, width and height")
+        _whole(region.left, f"{name}: left", -MAX_COORDINATE, MAX_COORDINATE)
+        _whole(region.top, f"{name}: top", -MAX_COORDINATE, MAX_COORDINATE)
+        _whole(region.width, f"{name}: width", 1, MAX_REGION_SIDE)
+        _whole(region.height, f"{name}: height", 1, MAX_REGION_SIDE)
     point = settings.click_point
     if point is not None:
         if not isinstance(point, Point):
@@ -257,6 +275,12 @@ def _fill(kind: type, data: Any, name: str) -> Any:
         raise SettingsError(f"{name} needs all of: {', '.join(sorted(known))}") from None
 
 
+def _fill_picture(data: Any) -> Picture:
+    if isinstance(data, dict) and isinstance(data.get("region"), dict):
+        data = {**data, "region": _fill(Region, data["region"], "region")}
+    return _fill(Picture, data, "a picture")
+
+
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     data = dict(pairs)
     if len(data) != len(pairs):
@@ -283,11 +307,14 @@ def load_settings(folder: str | Path | None = None) -> Settings:
         if not isinstance(data, dict):
             raise SettingsError("the file must hold one object in braces")
         version = data.pop("format_version", None)
-        if type(version) is not int or version != SETTINGS_FORMAT_VERSION:
+        if type(version) is not int or not 1 <= version <= SETTINGS_FORMAT_VERSION:
             raise SettingsError(f"format_version is {_quote.repr(version)}; "
-                                f"this program reads {SETTINGS_FORMAT_VERSION}")
-        if isinstance(data.get("region"), dict):
-            data["region"] = _fill(Region, data["region"], "region")
+                                f"this program reads 1 to {SETTINGS_FORMAT_VERSION}")
+        if version == 1 and "pictures" not in data:
+            region = data.pop("region", None)
+            data["pictures"] = [] if region is None else [{"number": 1, "region": region}]
+        if isinstance(data.get("pictures"), list):
+            data["pictures"] = [_fill_picture(picture) for picture in data["pictures"]]
         if isinstance(data.get("click_point"), dict):
             data["click_point"] = _fill(Point, data["click_point"], "click_point")
         if "mqtt" in data:
@@ -491,70 +518,106 @@ def _region_text(region: Region) -> str:
     return f"{region.left},{region.top},{region.width},{region.height}"
 
 
+def _reference_path(folder: str | Path | None, number: int) -> Path:
+    path = _folder(folder) / REFERENCE_FILE
+    return path if number == 1 else path.with_stem(f"{path.stem}_{number}")
+
+
+def _region_of(settings: Settings, number: int) -> Region:
+    for picture in settings.pictures:
+        if picture.number == number:
+            return picture.region
+    raise SettingsError(f"there is no picture {number}: set its area first")
+
+
+def _require_pictures(settings: Settings) -> None:
+    if not settings.pictures:
+        raise SettingsError("there is no picture yet: set the area of picture 1 first")
+
+
+def set_picture(settings: Settings, number: int, region: Region) -> None:
+    """Set the area of a picture, or add the picture; capture_reference then saves how it looks."""
+    others = [picture for picture in settings.pictures if picture.number != number]
+    changed = dataclasses.replace(settings, pictures=[*others, Picture(number, region)])
+    validate(changed)
+    settings.pictures = sorted(changed.pictures, key=lambda picture: picture.number)
+
+
+def remove_picture(settings: Settings, number: int, folder: str | Path | None = None) -> None:
+    """Remove a picture, save the settings and delete the picture's PNG file."""
+    _region_of(settings, number)
+    others = [picture for picture in settings.pictures if picture.number != number]
+    save_settings(dataclasses.replace(settings, pictures=others), folder)
+    settings.pictures = others
+    _reference_path(folder, number).unlink(missing_ok=True)
+
+
 def _count_down(seconds: float, what: str) -> None:
     for left in range(math.ceil(seconds), 0, -1):
         print(f"{what} in {left} s", flush=True)
         time.sleep(min(1.0, seconds))
 
 
-def capture_reference(settings: Settings, folder: str | Path | None = None, delay_seconds: float = 0.0) -> Path:
-    """Save what settings.region shows now as the picture to wait for; return the PNG file.
+def capture_reference(settings: Settings, folder: str | Path | None = None, delay_seconds: float = 0.0,
+                      number: int = 1) -> Path:
+    """Save what the picture's area shows now as the picture to wait for; return the PNG file.
 
     Show the picture and move the pointer off it first; delay_seconds gives time for that.
     A watcher that is running keeps the picture it started with.
     """
     validate(settings)
-    if settings.region is None:
-        raise SettingsError("set the picture area (region) first")
-    path = _folder(folder) / REFERENCE_FILE
+    region = _region_of(settings, number)
+    path = _reference_path(folder, number)
     with _open_screen() as screen:
-        _require_on_screen(_virtual_screen(screen), region=settings.region)
-        _count_down(delay_seconds, "Saving the picture")
-        image = _grab_or_explain(screen, settings.region)
+        _require_on_screen(_virtual_screen(screen), region=region)
+        _count_down(delay_seconds, f"Saving picture {number}")
+        image = _grab_or_explain(screen, region)
     _reference(image, settings)
     details = PngInfo()
-    details.add_text(REGION_TEXT_KEY, _region_text(settings.region))
+    details.add_text(REGION_TEXT_KEY, _region_text(region))
     _make_folder(path.parent)
     _write_atomic(path, lambda handle: image.save(handle, format="PNG", pnginfo=details))
     return path
 
 
-def load_reference(settings: Settings, folder: str | Path | None = None) -> Reference:
-    """Read reference.png and check that it belongs to settings.region."""
-    path = _folder(folder) / REFERENCE_FILE
-    if settings.region is None:
-        raise SettingsError("set the picture area (region) first")
+def load_reference(settings: Settings, folder: str | Path | None = None, number: int = 1) -> Reference:
+    """Read a picture's PNG file and check that it belongs to the picture's area."""
+    region = _region_of(settings, number)
+    path = _reference_path(folder, number)
     try:
         with Image.open(path, formats=["PNG"]) as opened:
             saved_region = opened.text.get(REGION_TEXT_KEY)
             image = opened.convert("RGB")
     except FileNotFoundError:
-        raise ScreenTriggerError("there is no saved picture yet: capture it first") from None
+        raise ScreenTriggerError(f"picture {number} is not saved yet: capture it first") from None
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as error:
         raise ScreenTriggerError(f"{path} cannot be read ({error}): capture the picture again") from error
-    if saved_region != _region_text(settings.region):
-        raise ScreenTriggerError("the picture area changed after the picture was saved: capture it again")
+    if saved_region != _region_text(region):
+        raise ScreenTriggerError(f"the area of picture {number} changed after it was saved: capture it again")
     return _reference(image, settings)
 
 
-def match_now(settings: Settings, folder: str | Path | None = None) -> float:
-    """How well the screen area matches the saved picture right now, in percent."""
+def match_now(settings: Settings, folder: str | Path | None = None, number: int = 1) -> float:
+    """How well the screen matches the saved picture right now, in percent."""
     validate(settings)
-    reference = load_reference(settings, folder)
+    reference = load_reference(settings, folder, number)
     with _open_screen() as screen:
-        return reference.match_percent(_grab_or_explain(screen, settings.region))
+        return reference.match_percent(_grab_or_explain(screen, _region_of(settings, number)))
 
 
 def check(settings: Settings, folder: str | Path | None = None, seconds: float | None = 10.0) -> None:
-    """Print the match twice a second (until Ctrl+C when seconds is None), to tune match_percent."""
+    """Print each picture's match twice a second (until Ctrl+C when seconds is None), to tune match_percent."""
     validate(settings)
-    reference = load_reference(settings, folder)
+    _require_pictures(settings)
+    references = [load_reference(settings, folder, picture.number) for picture in settings.pictures]
     end = None if seconds is None else time.monotonic() + seconds
     with _open_screen() as screen:
         while end is None or time.monotonic() < end:
-            percent = reference.match_percent(_grab_or_explain(screen, settings.region))
-            verdict = "shown" if percent >= settings.match_percent else "not shown"
-            print(f"match {percent:6.2f} %  (needs {settings.match_percent:g} %)  ->  {verdict}", flush=True)
+            for picture, reference in zip(settings.pictures, references, strict=True):
+                percent = reference.match_percent(_grab_or_explain(screen, picture.region))
+                verdict = "shown" if percent >= settings.match_percent else "not shown"
+                print(f"picture {picture.number}: match {percent:6.2f} %  (needs {settings.match_percent:g} %)  ->  "
+                      f"{verdict}", flush=True)
             time.sleep(0.5)
 
 
@@ -720,8 +783,12 @@ def perform_action(mouse: Any, keyboard: Any, target: Point, bounds: Bounds, ent
         return False, "the pointer is not on the click position (someone moved the mouse, or the screen is locked)"
     if not click:
         return False, ""
-    if confirm is not None and not confirm():
-        return False, "the picture is no longer shown"
+    if confirm is not None:
+        if not confirm():
+            return False, "the picture is no longer shown"
+        position = _pointer_position(mouse)  # looking at many large pictures takes long enough to move the mouse
+        if position is None or not _near(position, aim):
+            return False, "someone moved the mouse"
     _hold(mouse, _primary_button(), _bell(rng, 0.06, 0.14))
     try:
         if stop.wait(enter_delay_seconds * _between(rng, 0.85, 1.15)):
@@ -843,11 +910,8 @@ class MqttListener:
         client.on_message = self._on_message
 
     def start(self) -> None:
-        """Connect; a broker that cannot be reached yet is retried in the background."""
-        try:
-            self._client.connect(self._host, self._port, keepalive=30)
-        except OSError as error:
-            self._say(f"MQTT: cannot reach {self._host}:{self._port} ({error}); trying again in the background")
+        """Connect in the background, so pictures are watched meanwhile; a broker that is away is tried again."""
+        self._client.connect_async(self._host, self._port, keepalive=30)
         self._client.loop_start()
 
     def stop(self) -> None:
@@ -974,6 +1038,20 @@ def _unlock_folder(descriptor: int) -> None:
         os.close(descriptor)
 
 
+@dataclass(slots=True)
+class _WatchedPicture:
+    """A saved picture and what the latest polls saw of it."""
+
+    number: int
+    region: Region
+    reference: Reference
+    under_pointer: bool  # the click position is inside the picture, so the pointer may change how it looks
+    armed: bool = True  # False after a click for it, until it has been gone for reappear_seconds
+    shown: bool = False
+    shown_polls: int = 0
+    gone_polls: int = 0  # kept while other triggers click: only polls count, not the time of a click
+
+
 class Watcher:
     """Waits for the chosen trigger on a background thread and performs the click each time."""
 
@@ -987,7 +1065,6 @@ class Watcher:
         self.error = ""
         self.events: deque[str] = deque(maxlen=50)
         self._events_lock = threading.Lock()  # status() on the caller's thread reads while other threads add
-        self._confirm: Callable[[], bool] | None = None
         self._stop = threading.Event()
         # Waited on instead of Thread.join: before Python 3.13 a Ctrl+C during join(timeout) makes a
         # running thread count as ended, and the program would exit in the middle of a click.
@@ -995,9 +1072,9 @@ class Watcher:
         self._thread: threading.Thread | None = None
         self._lock: int | None = None
         self._listener: MqttListener | None = None
-        self._reference: Reference | None = None
+        self._pictures: list[_WatchedPicture] = []
         self._screen: Any = None
-        self._screen_failed = False
+        self._unreadable: list[int] = []  # numbers of the pictures whose area cannot be read
         self._bounds: Bounds = (0, 0, 0, 0)
         self._mouse: Any = None
         self._keyboard: Any = None
@@ -1033,16 +1110,23 @@ class Watcher:
                                     f"variable {SECRET_VARIABLE}, or write {SECRET_VARIABLE}=... into "
                                     f"{secrets_file}{renamed}")
         if _uses_picture(settings):
-            self._reference = load_reference(settings, self.folder)
+            _require_pictures(settings)
+            point = settings.click_point
+            for picture in settings.pictures:
+                region = picture.region
+                inside = (region.left <= point.x < region.left + region.width
+                          and region.top <= point.y < region.top + region.height)
+                self._pictures.append(_WatchedPicture(
+                    picture.number, region, load_reference(settings, self.folder, picture.number), inside))
         _make_folder(self.folder)
         self._lock = _lock_folder(self.folder)
         try:
             with _open_screen() as screen:
                 self._bounds = _virtual_screen(screen)
                 _require_on_screen(self._bounds, point=settings.click_point)
-                if self._reference is not None:
+                for picture in self._pictures:
                     # One real capture now: a picture of another size, or a screen that cannot be read, shows here.
-                    self._reference.match_percent(_grab_or_explain(screen, settings.region))
+                    picture.reference.match_percent(_grab_or_explain(screen, picture.region))
             if not self.dry_run:
                 # Made here because macOS wants the keyboard controller created on the main thread.
                 mouse, keyboard = _input_modules()
@@ -1054,16 +1138,11 @@ class Watcher:
             raise
         if _uses_mqtt(settings):
             self._warn_about_mqtt(secret, password)
-        region, point = settings.region, settings.click_point
-        if _uses_picture(settings):
-            if (region.left <= point.x < region.left + region.width
-                    and region.top <= point.y < region.top + region.height):
-                # No second look before the click here: the pointer over the picture may change how it looks.
-                self._note("the click position is inside the picture area: if the picture looks different while the "
-                           "pointer rests on it, it is not recognised until the pointer leaves; a nearby area "
-                           "that does not change is safer")
-            else:
-                self._confirm = self._still_shown
+        for picture in self._pictures:
+            if picture.under_pointer:
+                self._note(f"the click position is inside picture {picture.number}: if the picture looks different "
+                           "while the pointer rests on it, it is not recognised until the pointer leaves; a nearby "
+                           "area that does not change is safer")
         self.state = "starting"
         self._thread = threading.Thread(target=self._run, name="screen-trigger", daemon=True)
         self._thread.start()
@@ -1140,46 +1219,52 @@ class Watcher:
             self._finished.set()
 
     def _watch(self) -> None:
-        settings = self.settings
-        must_reappear = False
+        trigger = self.settings.trigger
         while not self._stop.is_set():
-            if self._listener is not None:
+            if trigger in ("mqtt", "mqtt_then_image"):
                 self.state = "waiting for an MQTT command"
                 arrived = self._next_message()
                 if arrived is None:
                     return
-                if settings.trigger == "mqtt":
-                    self._note("MQTT command received")
-                    tries = 1
-                    while not (clicked := self._act()) and tries < MQTT_ACTION_TRIES and not self._stop.wait(
-                            RETRY_SECONDS):
-                        tries += 1
-                    if clicked:
-                        self._ignore_waiting_commands()
-                    elif not self._stop.is_set():
-                        self._note("gave up on this MQTT command")
+                if trigger == "mqtt":
+                    self._act_on_command()
                     continue
-                self._armed_until = arrived + settings.armed_timeout_seconds
-                self._note(f"MQTT command received: watching for the picture for {settings.armed_timeout_seconds:g} s")
+                self._armed_until = arrived + self.settings.armed_timeout_seconds
+                for picture in self._pictures:
+                    picture.armed = True
+                self._note("MQTT command received: watching for a picture for "
+                           f"{self.settings.armed_timeout_seconds:g} s")
             clicked = False
-            while not clicked and self._wait_for_picture(must_reappear):
-                clicked = self._act()
-                must_reappear = False
+            while not clicked and (picture := self._wait_for_picture()) is not None:
+                clicked = self._act(picture)
                 if not clicked:
                     self._stop.wait(RETRY_SECONDS)
             if clicked and self._listener is not None:
                 self._ignore_waiting_commands()
-            must_reappear = clicked and settings.trigger == "image"
+            elif trigger == "image_or_mqtt" and not self._stop.is_set():
+                self._act_on_command()  # the wait for a picture ended because a command arrived
+
+    def _act_on_command(self) -> None:
+        """Click for an MQTT command, whatever the screen shows."""
+        self._note("MQTT command received")
+        tries = 1
+        while not (clicked := self._act()) and tries < MQTT_ACTION_TRIES and not self._stop.wait(RETRY_SECONDS):
+            tries += 1
+        if clicked:
+            self._ignore_waiting_commands()
+        elif not self._stop.is_set():
+            self._note("gave up on this MQTT command")
 
     def _ignore_waiting_commands(self) -> None:
         if self._newest_message() is not None:
             self._note("MQTT command(s) that arrived during the click were ignored")
 
-    def _next_message(self) -> float | None:
-        """Arrival time of the next MQTT command; None when stopped."""
-        while not self._stop.is_set():
+    def _next_message(self, seconds: float = math.inf) -> float | None:
+        """Arrival time of the next MQTT command; None when stopped or when none arrives within the seconds."""
+        end = time.monotonic() + seconds
+        while not self._stop.is_set() and (left := end - time.monotonic()) > 0:
             with contextlib.suppress(queue.Empty):
-                return self._listener.received.get(timeout=0.25)
+                return self._listener.received.get(timeout=min(0.25, left))
         return None
 
     def _newest_message(self) -> float | None:
@@ -1190,61 +1275,90 @@ class Watcher:
                 newest = self._listener.received.get_nowait()
         return newest
 
-    def _wait_for_picture(self, must_reappear: bool) -> bool:
-        """Poll until the picture is shown; False when stopped or when the MQTT command has expired.
+    def _pause(self, seconds: float) -> bool:
+        """Wait between two polls; True when an MQTT command arrived that clicks without a picture."""
+        if self.settings.trigger == "image_or_mqtt":
+            return self._next_message(seconds) is not None
+        self._stop.wait(seconds)
+        return False
 
-        After a click (must_reappear) the picture has to be gone for reappear_seconds first, so a
-        picture that stays on screen, or has a blinking part, is clicked once.
+    def _wait_for_picture(self) -> _WatchedPicture | None:
+        """Poll until a picture is shown and return it.
+
+        None when stopped, when the MQTT command that started the wait has expired, or when an MQTT command
+        arrived that clicks without a picture. A picture that was shown during a click has to be gone for
+        reappear_seconds first, so one that stays on screen, or has a blinking part, is clicked once.
         """
         settings = self.settings
         gone_polls_needed = max(1, math.ceil(settings.reappear_seconds / settings.poll_interval_seconds))
-        self.state = "watching for the picture"
-        armed = not must_reappear
-        shown_polls = gone_polls = 0
+        self.state = "watching for a picture" + (
+            " or an MQTT command" if settings.trigger == "image_or_mqtt" else "")
+        for picture in self._pictures:
+            picture.shown_polls = 0
         while not self._stop.is_set():
             if self._armed_until is not None:
                 newer = self._newest_message()
                 if newer is not None:
                     self._armed_until = newer + settings.armed_timeout_seconds
                 if time.monotonic() > self._armed_until:
-                    self._note("the picture did not appear in time: waiting for the next MQTT command")
-                    return False
-            percent = self._match()
-            if percent is None:
-                shown_polls = gone_polls = 0
-                self._stop.wait(max(settings.poll_interval_seconds, SCREEN_RETRY_SECONDS))
-                continue
-            if percent >= settings.match_percent:
-                shown_polls, gone_polls = shown_polls + 1, 0
-                if armed and shown_polls >= SHOWN_POLLS:
-                    self._note(f"the picture is shown (match {percent:.1f} %)")
-                    return True
-            else:
-                shown_polls, gone_polls = 0, gone_polls + 1
-                armed = armed or gone_polls >= gone_polls_needed
-            self._stop.wait(settings.poll_interval_seconds)
-        return False
+                    self._note("no picture appeared in time: waiting for the next MQTT command")
+                    return None
+            percents = self._match()
+            found = None
+            for picture, percent in zip(self._pictures, percents, strict=True):
+                if percent is None:
+                    picture.shown_polls = picture.gone_polls = 0
+                    continue
+                picture.shown = percent >= settings.match_percent
+                if picture.shown:
+                    picture.shown_polls, picture.gone_polls = picture.shown_polls + 1, 0
+                    if found is None and picture.armed and picture.shown_polls >= SHOWN_POLLS:
+                        found = picture
+                        self._note(f"picture {picture.number} is shown (match {percent:.1f} %)")
+                else:
+                    picture.shown_polls, picture.gone_polls = 0, picture.gone_polls + 1
+                    picture.armed = picture.armed or picture.gone_polls >= gone_polls_needed
+            if found is not None:
+                return found
+            readable = any(percent is not None for percent in percents)
+            if self._pause(max(settings.poll_interval_seconds, 0 if readable else SCREEN_RETRY_SECONDS)):
+                return None
+        return None
 
-    def _match(self) -> float | None:
-        """Match of the watched area right now; None while the screen cannot be read."""
-        try:
-            if self._screen is None:
-                self._screen = mss.MSS()
-            percent = self._reference.match_percent(_grab(self._screen, self.settings.region))
-        except mss.ScreenShotError as error:
-            self._close_screen()  # a capture object is not reliable after an error: make a new one next time
-            if not self._screen_failed:
-                self._screen_failed = True
-                self._note(f"cannot read the screen ({error}); is it locked or asleep? Trying again")
-            return None
-        if self._screen_failed:
-            self._screen_failed = False
-            self._note("the screen can be read again")
-        return percent
+    def _match(self) -> list[float | None]:
+        """Match of each picture right now; None for a picture whose area cannot be read."""
+        frames: dict[str, Image.Image | None] = {}  # pictures of the same area share one capture
+        percents: list[float | None] = []
+        problem = ""
+        for picture in self._pictures:
+            area = _region_text(picture.region)
+            if area not in frames:
+                try:
+                    if self._screen is None:
+                        self._screen = mss.MSS()
+                    frames[area] = _grab(self._screen, picture.region)
+                except mss.ScreenShotError as error:
+                    self._close_screen()  # a capture object is not reliable after an error: make a new one
+                    frames[area] = None
+                    problem = str(error)
+            frame = frames[area]
+            percents.append(None if frame is None else picture.reference.match_percent(frame))
+        unreadable = [picture.number for picture, percent in zip(self._pictures, percents, strict=True)
+                      if percent is None]
+        if unreadable != self._unreadable:
+            self._unreadable = unreadable
+            self._note(f"cannot read the screen for picture {', '.join(map(str, unreadable))} ({problem}); is it "
+                       "locked, asleep or disconnected? Trying again" if unreadable else "the screen can be read again")
+        return percents
 
-    def _still_shown(self) -> bool:
-        percent = self._match()
-        return percent is not None and percent >= self.settings.match_percent
+    def _look_before_click(self, trigger: _WatchedPicture | None) -> bool:
+        """Note which pictures are shown at the click; False when none that may trigger it is shown any more."""
+        still_shown = False
+        for picture, percent in zip(self._pictures, self._match(), strict=True):
+            if percent is not None and percent >= self.settings.match_percent:
+                picture.shown = True
+                still_shown = still_shown or (picture.armed and picture.shown_polls >= SHOWN_POLLS)
+        return trigger is None or trigger.under_pointer or still_shown
 
     def _close_screen(self) -> None:
         if self._screen is not None:
@@ -1252,23 +1366,28 @@ class Watcher:
                 self._screen.close()
             self._screen = None
 
-    def _act(self) -> bool:
-        """Click and press Enter; True when done."""
+    def _act(self, trigger: _WatchedPicture | None = None) -> bool:
+        """Click and press Enter, for the picture that is shown or for an MQTT command; True when done."""
         point = self.settings.click_point
         self.state = "clicking"
+        confirm = functools.partial(self._look_before_click, trigger) if self._pictures else None
         if self.dry_run:
             clicked, problem = True, ""
         else:
             try:
                 clicked, problem = perform_action(self._mouse, self._keyboard, point, self._bounds,
                                                   self.settings.enter_delay_seconds, self._stop, self._rng,
-                                                  confirm=self._confirm)
+                                                  confirm=confirm)
             except Exception as error:  # noqa: BLE001 - one failed click must not end the watcher
                 clicked, problem = False, f"{type(error).__name__}: {error}"
         if not clicked:
             self._note(f"did not click: {problem}")
             return False
         self.actions += 1
+        for picture in self._pictures:
+            if picture.shown:  # one click is for every picture shown at that moment
+                picture.armed = False
+                picture.gone_polls = 0
         self._note(f"{'dry run: would have clicked' if self.dry_run else 'clicked'} ({point.x}, {point.y}) "
                    + (f"but did not press Enter: {problem}" if problem else "and pressed Enter"))
         return True
@@ -1328,10 +1447,10 @@ def _whole_numbers(answer: str, count: int) -> list[int]:
 
 
 def _ask_setting(settings: Settings, holder: Any, name: str, question: str, parse: Callable[[str], Any] = str,
-                 hint: str = "") -> bool:
+                 hint: str = "", shown: str = "") -> bool:
     """Ask for one setting until it is allowed; True when it changed. Enter keeps it, a single - empties a text."""
     current = getattr(holder, name)
-    shown = "-" if current == "" else ("y" if current else "n") if isinstance(current, bool) else current
+    shown = shown or ("-" if current == "" else ("y" if current else "n") if isinstance(current, bool) else current)
     while True:
         answer = _ask(question, shown)
         if not answer:
@@ -1347,8 +1466,55 @@ def _ask_setting(settings: Settings, holder: Any, name: str, question: str, pars
         setattr(holder, name, current)
 
 
+def _ask_picture(settings: Settings, number: int, region: Callable[[str], Region]) -> bool:
+    """Ask for the area of a picture, which may be a new one; True when it was changed, added or removed."""
+    others = [picture for picture in settings.pictures if picture.number != number]
+    exists = len(others) < len(settings.pictures)
+
+    def change(answer: str) -> list[Picture]:
+        if answer == "-" and exists:
+            return others
+        return sorted([*others, Picture(number, region(answer))], key=lambda picture: picture.number)
+
+    return _ask_setting(
+        settings, settings, "pictures",
+        f"Area of picture {number}: type left top width height, p to pick with the mouse"
+        + (", - to remove it" if exists else ""),
+        change, "Type 4 whole numbers, or p.",
+        _region_text(_region_of(settings, number)) if exists else "no more pictures" if others else "none")
+
+
+def _ask_pictures(settings: Settings, folder: Path,
+                  region: Callable[[str], Region]) -> tuple[list[int], list[int]]:
+    """Ask for the areas of all pictures and of new ones; return the numbers to save now and the removed ones."""
+    to_save, removed = [], []
+    for number in [picture.number for picture in settings.pictures]:
+        changed = _ask_picture(settings, number, region)
+        if all(picture.number != number for picture in settings.pictures):
+            removed.append(number)
+        elif changed or not _reference_path(folder, number).is_file() or _ask_yes(f"Save picture {number} again?"):
+            to_save.append(number)
+    while free := sorted(set(range(1, MAX_PICTURES + 1)) - {picture.number for picture in settings.pictures}):
+        if not _ask_picture(settings, free[0], region):
+            break
+        to_save.append(free[0])
+    return to_save, removed
+
+
+def _capture(settings: Settings, folder: Path, numbers: list[int]) -> None:
+    """Save the pictures one after the other, with time to show each one."""
+    for number in numbers:
+        _region_of(settings, number)  # an unknown number is reported before the first countdown
+    for position, number in enumerate(numbers):
+        if position == 0:
+            print(f"Show picture {number} now and move the pointer off it.")
+        else:
+            input(f"Next is picture {number}. Press Enter, show it and move the pointer off it. ")
+        print(f"Saved {capture_reference(settings, folder, 5, number)} - open it to see what was saved.")
+
+
 def _setup(folder: Path) -> None:
-    """Ask for every setting in the console and save them; then save the picture."""
+    """Ask for every setting in the console and save them; then save the pictures."""
     settings = load_settings(folder)
     with _open_screen() as screen:
         bounds = _virtual_screen(screen)
@@ -1365,15 +1531,9 @@ def _setup(folder: Path) -> None:
 
     print("Press Enter to keep the value in [brackets].\n")
     _ask_setting(settings, settings, "trigger",
-                 "Trigger: 1 = picture, 2 = MQTT command, 3 = MQTT command, then picture",
-                 {"1": "image", "2": "mqtt", "3": "mqtt_then_image"}.__getitem__, "Type 1, 2 or 3.")
-    save_picture = False
-    if _uses_picture(settings):
-        changed = _ask_setting(settings, settings, "region",
-                               "Picture area: type left top width height, or p to pick with the mouse",
-                               region, "Type 4 whole numbers, or p.")
-        save_picture = settings.region is not None and (
-            changed or not (folder / REFERENCE_FILE).is_file() or _ask_yes("Save the picture again?"))
+                 "Trigger: 1 = picture, 2 = MQTT command, 3 = MQTT command, then picture, 4 = picture or MQTT command",
+                 dict(zip("1234", TRIGGERS, strict=True)).__getitem__, "Type 1, 2, 3 or 4.")
+    to_save, removed = _ask_pictures(settings, folder, region) if _uses_picture(settings) else ([], [])
     _ask_setting(settings, settings, "click_point", "Click position: type x y, or p to pick with the mouse",
                  point, "Type 2 whole numbers, or p.")
 
@@ -1395,9 +1555,9 @@ def _setup(folder: Path) -> None:
               f"{folder / SECRETS_FILE}")
 
     print(f"Saved {save_settings(settings, folder)}")
-    if save_picture:
-        print("Show the picture now and move the pointer off it.")
-        print(f"Saved {capture_reference(settings, folder, delay_seconds=5)} - open it to see what was saved.")
+    for number in removed:  # also when a new picture took the number: the old one must never trigger again
+        _reference_path(folder, number).unlink(missing_ok=True)
+    _capture(settings, folder, to_save)
     print("Next: `test` shows where the pointer will go, `check` shows the match, `run` starts watching.")
 
 
@@ -1405,7 +1565,9 @@ def _show(folder: Path) -> None:
     settings = load_settings(folder)
     # realpath: a Python from the Microsoft Store keeps its files in a private copy of the profile folder.
     print(f"Settings folder: {os.path.realpath(folder)}")
-    print(f"Saved picture:   {'yes' if (folder / REFERENCE_FILE).is_file() else 'not yet'} ({REFERENCE_FILE})")
+    for picture in settings.pictures:
+        path = _reference_path(folder, picture.number)
+        print(f"Picture {picture.number}: {'saved' if path.is_file() else 'not saved yet'} ({path.name})")
     for name in (SECRET_VARIABLE, PASSWORD_VARIABLE):
         print(f"{name}: {'set' if _secret(name, folder) else 'not set'}")  # nosec: says only whether it is set
     print(json.dumps(dataclasses.asdict(settings), indent=2, ensure_ascii=False))
@@ -1429,15 +1591,16 @@ def _watch_until_interrupted(folder: Path, trigger: str | None, dry_run: bool) -
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Click a screen position and press Enter when a saved picture is shown again, "
+        description="Click a screen position and press Enter when one of the saved pictures is shown, "
                     "or when the NotifWatch app sends an MQTT command.",
         epilog="First use: setup, then test, then run. The clicked program needs the same rights as this one: "
                "a program that runs as administrator ignores clicks from a normal one.")
     parser.add_argument("--folder", type=Path, help="settings folder (default: in your profile; `show` prints it)")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("setup", help="ask for the picture area, the click position and the trigger; save them")
-    commands.add_parser("capture", help="save the picture again (after a 5 s countdown)")
-    commands.add_parser("check", help="print how well the screen matches the saved picture, until Ctrl+C")
+    commands.add_parser("setup", help="ask for the trigger, the pictures and the click position; save them")
+    capture = commands.add_parser("capture", help="save the pictures again (each after a 5 s countdown)")
+    capture.add_argument("number", type=int, nargs="?", help="save only this picture (default: all)")
+    commands.add_parser("check", help="print how well the screen matches the saved pictures, until Ctrl+C")
     test = commands.add_parser("test", help="move the pointer to the click position after a 3 s countdown")
     test.add_argument("--click", action="store_true", help="also click and press Enter")
     run = commands.add_parser("run", help="watch for the trigger and click each time, until Ctrl+C")
@@ -1455,8 +1618,10 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.command == "setup":
             _setup(folder)
         elif arguments.command == "capture":
-            print("Show the picture now and move the pointer off it.")
-            print(f"Saved {capture_reference(load_settings(folder), folder, delay_seconds=5)}")
+            settings = load_settings(folder)
+            _require_pictures(settings)
+            numbers = [picture.number for picture in settings.pictures]
+            _capture(settings, folder, numbers if arguments.number is None else [arguments.number])
         elif arguments.command == "check":
             with contextlib.suppress(KeyboardInterrupt):
                 check(load_settings(folder), folder, seconds=None)
@@ -1471,7 +1636,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 1
     except EOFError:
-        print("screen_trigger: no answer could be read: run setup in a console window", file=sys.stderr)
+        print("screen_trigger: no answer could be read: run this in a console window", file=sys.stderr)
         return 1
     except (ScreenTriggerError, OSError) as error:  # OSError: a folder or file that cannot be used
         print(f"screen_trigger: {error}", file=sys.stderr)

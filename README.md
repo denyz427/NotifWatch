@@ -57,7 +57,7 @@ accounts, no analytics and no servers of the project's own.
 |---|---|---|
 | [`android/`](android) | The NotifWatch app, a complete Android Studio project | Kotlin, Jetpack Compose |
 | [`scripts/`](scripts) | `mqtt_sender.py` sends signed commands to the app; `mqtt_listener.py` receives what the app publishes | Python 3.11+ |
-| [`screen-trigger/`](screen-trigger) | Clicks a screen position and presses Enter on your computer when the app sends an MQTT command or a saved picture appears | Python 3.11+ |
+| [`screen-trigger/`](screen-trigger) | Clicks a screen position and presses Enter on your computer when the app sends an MQTT command or one of the saved pictures appears | Python 3.11+ |
 
 The app works on its own. The Python parts are optional.
 
@@ -385,8 +385,10 @@ tests, so both sides are proven to speak the same format.
 ## Screen trigger
 
 [`screen-trigger/`](screen-trigger) turns an MQTT command from the app into a mouse click and an
-Enter key press on your computer. It can also wait for a saved picture to appear on the screen, or
-for the command first and the picture after it.
+Enter key press on your computer. It can also wait for a saved picture to appear on the screen, for
+the picture or the command, whichever comes, or for the command first and the picture after it. You
+can save up to 20 pictures; any one of them counts. With *picture or command*, an event that causes
+both can click twice when they do not come almost together.
 
 ```bash
 cd screen-trigger
@@ -401,10 +403,10 @@ session, not Wayland, and installing `pynput` compiles a part in C, so a C compi
 installed.
 
 The notebook [`screen_trigger.ipynb`](screen-trigger/screen_trigger.ipynb) walks through the same
-setup step by step: choose the trigger, save the picture, choose the click position, enter the
+setup step by step: choose the trigger, save the pictures, choose the click position, enter the
 MQTT settings, test, run. Run it on the computer whose screen is watched.
 
-Settings and the saved picture are stored in your user profile. The shared secret and the broker
+Settings and the saved pictures are stored in your user profile. The shared secret and the broker
 password are read from the environment variables `SCREEN_TRIGGER_MQTT_SECRET` and
 `SCREEN_TRIGGER_MQTT_PASSWORD` or from a `.env` file in the settings folder, never from the
 settings file. Without a shared secret, anyone who can publish to the topic can make your computer

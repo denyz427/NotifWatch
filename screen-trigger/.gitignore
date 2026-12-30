@@ -4,6 +4,6 @@ __pycache__/
 .env
 .env.txt
 settings.json
-reference.png
+reference*.png
 watcher.lock
 *.tmp
