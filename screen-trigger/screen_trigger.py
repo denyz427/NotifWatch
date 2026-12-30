@@ -674,8 +674,9 @@ def pointer_path(start: tuple[int, int], end: tuple[int, int], rng: random.Rando
                  bounds: Bounds | None = None) -> list[tuple[int, int, float]]:
     """Hand-like pointer positions from start to end as (x, y, seconds after the start); empty when equal.
 
-    The stroke starts slowly, speeds up and slows down (minimum-jerk profile), bows a little to one
-    side, and a long move may land slightly off and correct itself. The last position is exactly end.
+    The stroke starts slowly, is fastest before halfway and slows down (minimum-jerk profile), bows a
+    little to one side and trembles by up to a pixel, and a long move may land slightly off and correct
+    itself. The last position is exactly end.
     """
     distance = math.dist(start, end)
     if distance == 0:
@@ -698,11 +699,15 @@ def pointer_path(start: tuple[int, int], end: tuple[int, int], rng: random.Rando
         nx, ny = -(by - ay) / length, (bx - ax) / length  # unit vector across the stroke
         bow, skew = length * _between(rng, -0.07, 0.07), _between(rng, 0.7, 1.4)
         wave = length * _between(rng, -0.015, 0.015)
+        early = _between(rng, 0.75, 0.95)  # below 1 moves the top speed to before halfway
+        tremor, tremor_hertz, phase = _between(rng, 0.3, 0.9), _between(rng, 8, 12), _between(rng, 0, 2 * math.pi)
         steps = max(1, math.ceil(stroke_seconds / SAMPLE_SECONDS))
         for step in range(1, steps + 1):
             t = step / steps
-            s = t * t * t * (10 + t * (6 * t - 15))  # minimum-jerk progress from 0 to 1
+            u = t**early
+            s = u * u * u * (10 + u * (6 * u - 15))  # minimum-jerk progress from 0 to 1
             side = bow * math.sin(math.pi * s**skew) + wave * math.sin(2 * math.pi * s)
+            side += tremor * math.sin(math.pi * t) * math.sin(2 * math.pi * tremor_hertz * stroke_seconds * t + phase)
             x, y = round(ax + (bx - ax) * s + nx * side), round(ay + (by - ay) * s + ny * side)
             if bounds is not None:
                 x, y = min(max(x, bounds[0]), bounds[2]), min(max(y, bounds[1]), bounds[3])
