@@ -1,4 +1,4 @@
-"""Click a screen position and press Enter when a saved picture is shown or NotifWatch sends an MQTT command.
+"""Click screen positions and press Enter when a saved picture is shown or NotifWatch sends an MQTT command.
 
 Command line: `python screen_trigger.py --help`. Notebook: screen_trigger.ipynb calls the same functions.
 Settings and the saved pictures live in the user's profile (`show` prints where). MQTT secrets come from
@@ -45,7 +45,8 @@ SETTINGS_FILE = "settings.json"
 REFERENCE_FILE = "reference.png"
 SECRETS_FILE = ".env"
 LOCK_FILE = "watcher.lock"
-SETTINGS_FORMAT_VERSION = 2  # 1 had a single picture: its area was the setting `region`
+# 1 had one picture, with its area in `region`; 1 and 2 had one click, in `click_point` and `enter_delay_seconds`.
+SETTINGS_FORMAT_VERSION = 3
 REGION_TEXT_KEY = "screen_trigger_region"  # PNG text chunk that ties the picture to the area it shows
 
 TRIGGERS = ("image", "mqtt", "mqtt_then_image", "image_or_mqtt")
@@ -62,6 +63,7 @@ REFUSAL_NOTE_SECONDS = 60.0
 
 MAX_COORDINATE = 32767
 MAX_PICTURES = 20
+MAX_CLICKS = 20
 MAX_REGION_SIDE = 8192  # a square of this side stays below Pillow's size limit for pictures
 SHOWN_POLLS = 2  # polls in a row that must match before the click
 RETRY_SECONDS = 2.0  # pause before trying again after a click that could not be done
@@ -74,6 +76,7 @@ FITTS_A, FITTS_B, FITTS_TARGET_PIXELS = 0.10, 0.12, 20.0  # movement time = A + 
 CORRECTION_MIN_PIXELS, CORRECTION_CHANCE, MAX_MISS_PIXELS = 300.0, 0.5, 30.0
 POINTER_SLACK_PIXELS = 3  # rounding on scaled displays stays below this; a hand on the mouse does not
 CLICK_JITTER_PIXELS = 2
+SHOW_POSITION_SECONDS = 1.0  # a test without clicks rests this long on each position
 
 Bounds = tuple[int, int, int, int]  # left, top, right, bottom, all inclusive
 
@@ -118,6 +121,15 @@ class Point:
 
 
 @dataclass(slots=True)
+class Click:
+    """One left click."""
+
+    point: Point
+    enter: bool = True  # press Enter after this click
+    delay_seconds: float = 0.4  # wait after this click, before Enter or the next click: the window needs time to react
+
+
+@dataclass(slots=True)
 class MqttSettings:
     host: str = ""
     port: int = 1883
@@ -133,13 +145,12 @@ class MqttSettings:
 class Settings:
     trigger: str = "image"
     pictures: list[Picture] = field(default_factory=list)  # any one of them triggers the click
-    click_point: Point | None = None
+    clicks: list[Click] = field(default_factory=list)  # done one after the other, each time it triggers
     color_tolerance: int = 16  # largest red/green/blue difference (0-255) that still counts as the same pixel
     match_percent: float = 97.0
     poll_interval_seconds: float = 0.2
     reappear_seconds: float = 1.0  # after a click a picture must be gone this long before it counts as shown again
     armed_timeout_seconds: float = 60.0  # mqtt_then_image: how long to watch for a picture after a command
-    enter_delay_seconds: float = 0.4  # time the clicked window gets before Enter is pressed
     mqtt: MqttSettings = field(default_factory=MqttSettings)
 
 
@@ -223,12 +234,18 @@ def validate(settings: Settings) -> None:
         _whole(region.top, f"{name}: top", -MAX_COORDINATE, MAX_COORDINATE)
         _whole(region.width, f"{name}: width", 1, MAX_REGION_SIDE)
         _whole(region.height, f"{name}: height", 1, MAX_REGION_SIDE)
-    point = settings.click_point
-    if point is not None:
-        if not isinstance(point, Point):
-            raise SettingsError("click_point must hold x and y")
-        _whole(point.x, "click_point.x", -MAX_COORDINATE, MAX_COORDINATE)
-        _whole(point.y, "click_point.y", -MAX_COORDINATE, MAX_COORDINATE)
+    if not isinstance(settings.clicks, list) or len(settings.clicks) > MAX_CLICKS:
+        raise SettingsError(f"clicks must be a list of at most {MAX_CLICKS} clicks")
+    for number, click in enumerate(settings.clicks, 1):
+        if not isinstance(click, Click):
+            raise SettingsError("each of the clicks must hold point, enter and delay_seconds")
+        if not isinstance(click.point, Point):
+            raise SettingsError(f"the point of click {number} must hold x and y")
+        _whole(click.point.x, f"x of click {number}", -MAX_COORDINATE, MAX_COORDINATE)
+        _whole(click.point.y, f"y of click {number}", -MAX_COORDINATE, MAX_COORDINATE)
+        if type(click.enter) is not bool:
+            raise SettingsError(f"enter of click {number} must be true or false, not {_quote.repr(click.enter)}")
+        _number(click.delay_seconds, f"delay_seconds of click {number}", 0, 60)
     _whole(settings.color_tolerance, "color_tolerance", 0, 255)
     _number(settings.match_percent, "match_percent", 1, 100)
     _number(settings.poll_interval_seconds, "poll_interval_seconds", 0.02, 60)
@@ -238,7 +255,6 @@ def validate(settings: Settings) -> None:
             settings.armed_timeout_seconds < SHOWN_POLLS * settings.poll_interval_seconds):
         raise SettingsError(f"armed_timeout_seconds must be at least {SHOWN_POLLS} x poll_interval_seconds: the "
                             f"picture has to be seen on {SHOWN_POLLS} polls in a row")
-    _number(settings.enter_delay_seconds, "enter_delay_seconds", 0, 60)
 
     mqtt_settings = settings.mqtt
     if not isinstance(mqtt_settings, MqttSettings):
@@ -281,6 +297,12 @@ def _fill_picture(data: Any) -> Picture:
     return _fill(Picture, data, "a picture")
 
 
+def _fill_click(data: Any) -> Click:
+    if isinstance(data, dict) and isinstance(data.get("point"), dict):
+        data = {**data, "point": _fill(Point, data["point"], "point")}
+    return _fill(Click, data, "a click")
+
+
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     data = dict(pairs)
     if len(data) != len(pairs):
@@ -315,8 +337,13 @@ def load_settings(folder: str | Path | None = None) -> Settings:
             data["pictures"] = [] if region is None else [{"number": 1, "region": region}]
         if isinstance(data.get("pictures"), list):
             data["pictures"] = [_fill_picture(picture) for picture in data["pictures"]]
-        if isinstance(data.get("click_point"), dict):
-            data["click_point"] = _fill(Point, data["click_point"], "click_point")
+        if version < 3 and "clicks" not in data:
+            click = {"point": data.pop("click_point", None)}
+            if "enter_delay_seconds" in data:
+                click["delay_seconds"] = data.pop("enter_delay_seconds")
+            data["clicks"] = [] if click["point"] is None else [click]
+        if isinstance(data.get("clicks"), list):
+            data["clicks"] = [_fill_click(click) for click in data["clicks"]]
         if "mqtt" in data:
             data["mqtt"] = _fill(MqttSettings, data["mqtt"], "mqtt")
         settings = _fill(Settings, data, "the settings")
@@ -511,6 +538,11 @@ class Reference:
 def _plain_colour_warning(number: int) -> str:
     return (f"picture {number} is one plain colour: anything that shows this colour in its area triggers the click, "
             "also another window. If the picture should have text or a shape in it, show it and save it again")
+
+
+def _contains(region: Region, point: Point) -> bool:
+    return (region.left <= point.x < region.left + region.width
+            and region.top <= point.y < region.top + region.height)
 
 
 def _region_text(region: Region) -> str:
@@ -746,19 +778,12 @@ def _primary_button() -> Any:
     return Button.left
 
 
-def perform_action(mouse: Any, keyboard: Any, target: Point, bounds: Bounds, enter_delay_seconds: float,
-                   stop: threading.Event, rng: random.Random, click: bool = True,
-                   confirm: Callable[[], bool] | None = None) -> tuple[bool, str]:
-    """Move the pointer like a hand, left-click the target and press Enter.
-
-    Returns (clicked, problem); problem is "" when everything was done, else what was not and why.
-    With click=False the pointer only moves. confirm is asked just before the click; False gives it up.
-    """
-    from pynput.keyboard import Key
-
+def _click_at(mouse: Any, target: Point, bounds: Bounds, stop: threading.Event, rng: random.Random, click: bool,
+              confirm: Callable[[], bool] | None) -> str:
+    """Move the pointer like a hand and left-click the target; return "" when done, else why not."""
     start = _pointer_position(mouse)
     if start is None:
-        return False, "cannot read the pointer position (is the screen locked?)"
+        return "cannot read the pointer position (is the screen locked?)"
     aim = (min(max(target.x + rng.randint(-CLICK_JITTER_PIXELS, CLICK_JITTER_PIXELS), bounds[0]), bounds[2]),
            min(max(target.y + rng.randint(-CLICK_JITTER_PIXELS, CLICK_JITTER_PIXELS), bounds[1]), bounds[3]))
     path = pointer_path(start, aim, rng, bounds)
@@ -768,7 +793,7 @@ def perform_action(mouse: Any, keyboard: Any, target: Point, bounds: Bounds, ent
     began = time.monotonic()
     for index, (x, y, due) in enumerate(path):
         if stop.is_set():
-            return False, "stopped"
+            return "stopped"
         delay = began + due - time.monotonic()
         if delay > 0:
             time.sleep(delay)
@@ -776,51 +801,88 @@ def perform_action(mouse: Any, keyboard: Any, target: Point, bounds: Bounds, ent
             continue  # running late: skip this position instead of replaying the backlog in a burst
         position = _pointer_position(mouse)
         if position is None or not any(_near(position, spot) for spot in expected):
-            return False, "someone moved the mouse"
+            return "someone moved the mouse"
         mouse.position = (x, y)
         landed = _pointer_position(mouse)
         expected = ((x, y),) if landed is None else ((x, y), landed)
     time.sleep(_bell(rng, 0.05, 0.25))
     position = _pointer_position(mouse)
     if stop.is_set():
-        return False, "stopped"
+        return "stopped"
     if position is None or not _near(position, aim):
-        return False, "the pointer is not on the click position (someone moved the mouse, or the screen is locked)"
+        return "the pointer is not on the click position (someone moved the mouse, or the screen is locked)"
     if not click:
-        return False, ""
+        return ""
     if confirm is not None:
         if not confirm():
-            return False, "the picture is no longer shown"
+            return "the picture is no longer shown"
         position = _pointer_position(mouse)  # looking at many large pictures takes long enough to move the mouse
         if position is None or not _near(position, aim):
-            return False, "someone moved the mouse"
+            return "someone moved the mouse"
     _hold(mouse, _primary_button(), _bell(rng, 0.06, 0.14))
-    try:
-        if stop.wait(enter_delay_seconds * _between(rng, 0.85, 1.15)):
-            return True, "stopped before Enter"
-        _hold(keyboard, Key.enter, _bell(rng, 0.06, 0.17))
-    except Exception as error:  # noqa: BLE001 - the click is done: say so, or the caller would click again
-        return True, f"{type(error).__name__}: {error}"
-    return True, ""
+    return ""
+
+
+def perform_action(mouse: Any, keyboard: Any, clicks: list[Click], bounds: Bounds, stop: threading.Event,
+                   rng: random.Random, click: bool = True,
+                   confirm: Callable[[], bool] | None = None) -> tuple[int, str]:
+    """Do the clicks one after the other, each with its delay and, if wanted, Enter.
+
+    Returns (clicks done, problem); problem is "" when everything was done, else what was not and why.
+    A problem ends the whole sequence, because the later clicks may only make sense after the earlier ones.
+    With click=False the pointer only moves. confirm is asked just before the first click; False gives it up.
+    """
+    from pynput.keyboard import Key
+
+    done = 0
+    for number, step in enumerate(clicks, 1):
+        last = number == len(clicks)
+        try:
+            problem = _click_at(mouse, step.point, bounds, stop, rng, click, confirm if number == 1 else None)
+            if not click:
+                if not problem and not last:
+                    stop.wait(SHOW_POSITION_SECONDS)
+            elif not problem:
+                done = number
+                if (step.enter or not last) and stop.wait(step.delay_seconds * _between(rng, 0.85, 1.15)):
+                    problem = "stopped"
+                elif step.enter:
+                    _hold(keyboard, Key.enter, _bell(rng, 0.06, 0.17))
+        except Exception as error:  # noqa: BLE001 - see below
+            if done == 0:
+                raise
+            # Something was clicked: say so, or the caller would start again with the first click.
+            problem = f"{type(error).__name__}: {error}"
+        if problem and done:
+            missing = f"Enter after click {number}" if done == number and step.enter else f"click {done + 1}"
+            return done, f"{missing} was not done: {problem}"
+        if problem:
+            return 0, problem
+    return done, ""
+
+
+def _require_clicks(settings: Settings) -> None:
+    if not settings.clicks:
+        raise SettingsError("set the position of click 1 first")
 
 
 def test_action(settings: Settings, click: bool = False, delay_seconds: float = 3.0) -> str:
-    """Move the pointer to the click position now; with click=True also click and press Enter.
+    """Move the pointer to each click position now; with click=True also do the clicks with their Enter.
 
     Returns "" when done, else why not.
     """
     validate(settings)
-    if settings.click_point is None:
-        raise SettingsError("set the click position (click_point) first")
+    _require_clicks(settings)
     if _watcher is not None and _watcher.running:
         raise ScreenTriggerError("the watcher is running: stop it before testing the click")
     mouse, keyboard = _input_modules()
     with _open_screen() as screen:
         bounds = _virtual_screen(screen)
-    _require_on_screen(bounds, point=settings.click_point)
-    _count_down(delay_seconds, "Moving the pointer" + (", clicking and pressing Enter" if click else ""))
-    return perform_action(mouse.Controller(), keyboard.Controller(), settings.click_point, bounds,
-                          settings.enter_delay_seconds, threading.Event(), random.Random(), click)[1]
+    for step in settings.clicks:
+        _require_on_screen(bounds, point=step.point)
+    _count_down(delay_seconds, "Clicking" if click else "Moving the pointer")
+    return perform_action(mouse.Controller(), keyboard.Controller(), settings.clicks, bounds, threading.Event(),
+                          random.Random(), click)[1]
 
 
 # MQTT
@@ -1050,7 +1112,7 @@ class _WatchedPicture:
     number: int
     region: Region
     reference: Reference
-    under_pointer: bool  # the click position is inside the picture, so the pointer may change how it looks
+    under_pointer: bool  # the first click is inside the picture, so the pointer may change how it looks
     armed: bool = True  # False after a click for it, until it has been gone for reappear_seconds
     shown: bool = False
     shown_polls: int = 0
@@ -1095,8 +1157,7 @@ class Watcher:
         if self._thread is not None:
             raise ScreenTriggerError("this watcher was started before: make a new one")
         settings = self.settings
-        if settings.click_point is None:
-            raise SettingsError("set the click position (click_point) first")
+        _require_clicks(settings)
         secret = password = ""
         if _uses_mqtt(settings):
             # A command is required: without one, a message that another rule signed with the same secret,
@@ -1116,19 +1177,17 @@ class Watcher:
                                     f"{secrets_file}{renamed}")
         if _uses_picture(settings):
             _require_pictures(settings)
-            point = settings.click_point
             for picture in settings.pictures:
-                region = picture.region
-                inside = (region.left <= point.x < region.left + region.width
-                          and region.top <= point.y < region.top + region.height)
                 self._pictures.append(_WatchedPicture(
-                    picture.number, region, load_reference(settings, self.folder, picture.number), inside))
+                    picture.number, picture.region, load_reference(settings, self.folder, picture.number),
+                    _contains(picture.region, settings.clicks[0].point)))
         _make_folder(self.folder)
         self._lock = _lock_folder(self.folder)
         try:
             with _open_screen() as screen:
                 self._bounds = _virtual_screen(screen)
-                _require_on_screen(self._bounds, point=settings.click_point)
+                for click in settings.clicks:
+                    _require_on_screen(self._bounds, point=click.point)
                 for picture in self._pictures:
                     # One real capture now: a picture of another size, or a screen that cannot be read, shows here.
                     picture.reference.match_percent(_grab_or_explain(screen, picture.region))
@@ -1146,8 +1205,8 @@ class Watcher:
         for picture in self._pictures:
             if picture.reference.detail_pixels == 0:
                 self._note(_plain_colour_warning(picture.number), logging.WARNING)
-            if picture.under_pointer:
-                self._note(f"the click position is inside picture {picture.number}: if the picture looks different "
+            if any(_contains(picture.region, click.point) for click in settings.clicks):
+                self._note(f"a click position is inside picture {picture.number}: if the picture looks different "
                            "while the pointer rests on it, it is not recognised until the pointer leaves; a nearby "
                            "area that does not change is safer")
         self.state = "starting"
@@ -1186,7 +1245,7 @@ class Watcher:
         """State, counters and the latest events, as text."""
         lines = [f"state: {self.state}",
                  f"trigger: {self.settings.trigger}" + (" (dry run)" if self.dry_run else ""),
-                 f"clicks done: {self.actions}"]
+                 f"times clicked: {self.actions}"]
         listener = self._listener
         if listener is not None:
             lines.append(f"MQTT connected: {'yes' if listener.connected else 'no'}")
@@ -1374,29 +1433,32 @@ class Watcher:
             self._screen = None
 
     def _act(self, trigger: _WatchedPicture | None = None) -> bool:
-        """Click and press Enter, for the picture that is shown or for an MQTT command; True when done."""
-        point = self.settings.click_point
+        """Do the clicks, for the picture that is shown or for an MQTT command; False when none was done."""
+        clicks = self.settings.clicks
         self.state = "clicking"
         confirm = functools.partial(self._look_before_click, trigger) if self._pictures else None
         if self.dry_run:
-            clicked, problem = True, ""
+            done, problem = len(clicks), ""
         else:
             try:
-                clicked, problem = perform_action(self._mouse, self._keyboard, point, self._bounds,
-                                                  self.settings.enter_delay_seconds, self._stop, self._rng,
-                                                  confirm=confirm)
+                done, problem = perform_action(self._mouse, self._keyboard, clicks, self._bounds, self._stop,
+                                               self._rng, confirm=confirm)
             except Exception as error:  # noqa: BLE001 - one failed click must not end the watcher
-                clicked, problem = False, f"{type(error).__name__}: {error}"
-        if not clicked:
+                done, problem = 0, f"{type(error).__name__}: {error}"
+        if done == 0:
             self._note(f"did not click: {problem}")
             return False
         self.actions += 1
         for picture in self._pictures:
-            if picture.shown:  # one click is for every picture shown at that moment
+            if picture.shown:  # the clicks are for every picture shown at the first one
                 picture.armed = False
                 picture.gone_polls = 0
-        self._note(f"{'dry run: would have clicked' if self.dry_run else 'clicked'} ({point.x}, {point.y}) "
-                   + (f"but did not press Enter: {problem}" if problem else "and pressed Enter"))
+        if problem:
+            self._note(f"did only {done} of {len(clicks)} click(s): {problem}", logging.WARNING)
+        else:
+            self._note(("dry run: would have clicked " if self.dry_run else "clicked ") + ", then ".join(
+                f"({click.point.x}, {click.point.y})" + (" and pressed Enter" if click.enter else "")
+                for click in clicks))
         return True
 
 
@@ -1506,6 +1568,42 @@ def _ask_picture(settings: Settings, number: int, region: Callable[[str], Region
         _region_text(_region_of(settings, number)) if exists else "no more pictures" if others else "none")
 
 
+def _ask_click(settings: Settings, index: int, point: Callable[[str], Point]) -> bool:
+    """Ask for the position of a click, which may be a new one; True when it was changed, added or removed."""
+    exists = index < len(settings.clicks)
+
+    def change(answer: str) -> list[Click]:
+        before, after = settings.clicks[:index], settings.clicks[index + 1:]
+        if answer == "-" and exists:
+            return before + after
+        chosen = point(answer)
+        return [*before, dataclasses.replace(settings.clicks[index], point=chosen) if exists else Click(chosen), *after]
+
+    return _ask_setting(
+        settings, settings, "clicks",
+        f"Position of click {index + 1}: type x y, p to pick with the mouse" + (", - to remove it" if exists else ""),
+        change, "Type 2 whole numbers, or p.",
+        "{0.x} {0.y}".format(settings.clicks[index].point) if exists else "no more clicks" if index else "none")
+
+
+def _ask_clicks(settings: Settings, point: Callable[[str], Point]) -> None:
+    """Ask for each click in order, with its Enter and its delay, and then for new ones."""
+    index = 0
+    while index < MAX_CLICKS:
+        count = len(settings.clicks)
+        if not _ask_click(settings, index, point) and index == count:
+            break
+        if len(settings.clicks) < count:
+            continue  # removed: the click after it has this number now
+        click = settings.clicks[index]
+        _ask_setting(settings, click, "enter", f"Press Enter after click {index + 1}? y/n",
+                     {"y": True, "n": False}.__getitem__, "Type y or n.")
+        _ask_setting(settings, click, "delay_seconds", f"Seconds to wait after click {index + 1}, before "
+                     + ("Enter" if click.enter else "the next click"),
+                     lambda answer: float(answer.replace(",", ".")), "Type a number, such as 0.4.")
+        index += 1
+
+
 def _ask_pictures(settings: Settings, folder: Path, region: Callable[[str], Region]) -> None:
     """Ask for the area of each picture and of new ones, and save each picture before the next question."""
     for number in [picture.number for picture in settings.pictures]:
@@ -1568,8 +1666,7 @@ def _setup(folder: Path) -> None:
                  dict(zip("1234", TRIGGERS, strict=True)).__getitem__, "Type 1, 2, 3 or 4.")
     if _uses_picture(settings):
         _ask_pictures(settings, folder, region)
-    _ask_setting(settings, settings, "click_point", "Click position: type x y, or p to pick with the mouse",
-                 point, "Type 2 whole numbers, or p.")
+    _ask_clicks(settings, point)
 
     if _uses_mqtt(settings):
         mqtt_settings = settings.mqtt
@@ -1622,18 +1719,18 @@ def _watch_until_interrupted(folder: Path, trigger: str | None, dry_run: bool) -
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Click a screen position and press Enter when one of the saved pictures is shown, "
+        description="Click screen positions and press Enter when one of the saved pictures is shown, "
                     "or when the NotifWatch app sends an MQTT command.",
         epilog="First use: setup, then test, then run. The clicked program needs the same rights as this one: "
                "a program that runs as administrator ignores clicks from a normal one.")
     parser.add_argument("--folder", type=Path, help="settings folder (default: in your profile; `show` prints it)")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("setup", help="ask for the trigger, the pictures and the click position; save them")
+    commands.add_parser("setup", help="ask for the trigger, the pictures and the clicks; save them")
     capture = commands.add_parser("capture", help="save the pictures again (each after a 5 s countdown)")
     capture.add_argument("number", type=int, nargs="?", help="save only this picture (default: all)")
     commands.add_parser("check", help="print how well the screen matches the saved pictures, until Ctrl+C")
-    test = commands.add_parser("test", help="move the pointer to the click position after a 3 s countdown")
-    test.add_argument("--click", action="store_true", help="also click and press Enter")
+    test = commands.add_parser("test", help="move the pointer to each click position after a 3 s countdown")
+    test.add_argument("--click", action="store_true", help="also do the clicks, with their Enter")
     run = commands.add_parser("run", help="watch for the trigger and click each time, until Ctrl+C")
     run.add_argument("--trigger", choices=TRIGGERS, help="use this trigger instead of the saved one")
     run.add_argument("--dry-run", action="store_true", help="only report when it would click")

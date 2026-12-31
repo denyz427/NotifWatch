@@ -57,7 +57,7 @@ accounts, no analytics and no servers of the project's own.
 |---|---|---|
 | [`android/`](android) | The NotifWatch app, a complete Android Studio project | Kotlin, Jetpack Compose |
 | [`scripts/`](scripts) | `mqtt_sender.py` sends signed commands to the app; `mqtt_listener.py` receives what the app publishes | Python 3.11+ |
-| [`screen-trigger/`](screen-trigger) | Clicks a screen position and presses Enter on your computer when the app sends an MQTT command or one of the saved pictures appears | Python 3.11+ |
+| [`screen-trigger/`](screen-trigger) | Clicks screen positions and presses Enter on your computer when the app sends an MQTT command or one of the saved pictures appears | Python 3.11+ |
 
 The app works on its own. The Python parts are optional.
 
@@ -390,6 +390,10 @@ the picture or the command, whichever comes, or for the command first and the pi
 can save up to 20 pictures; any one of them counts. With *picture or command*, an event that causes
 both can click twice when they do not come almost together.
 
+Each time it triggers, it does up to 20 left clicks one after the other. Each click has its own
+position, its own delay and the choice to press Enter after it or not. A command that arrives while
+the clicks are being done is ignored; a new picture that is still shown afterwards starts them again.
+
 ```bash
 cd screen-trigger
 python -m venv .venv
@@ -403,7 +407,7 @@ session, not Wayland, and installing `pynput` compiles a part in C, so a C compi
 installed.
 
 The notebook [`screen_trigger.ipynb`](screen-trigger/screen_trigger.ipynb) walks through the same
-setup step by step: choose the trigger, save the pictures, choose the click position, enter the
+setup step by step: choose the trigger, save the pictures, choose the click positions, enter the
 MQTT settings, test, run. Run it on the computer whose screen is watched.
 
 Settings and the saved pictures are stored in your user profile. The shared secret and the broker
